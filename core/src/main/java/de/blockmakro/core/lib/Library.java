@@ -276,6 +276,11 @@ public final class Library {
                 .help("Läuft zum nächsten passenden Block und baut ihn ab. Gibt es keinen, hält das Makro an.",
                         "Walks to the nearest matching block and mines it. If there is none, the macro stops.")
                 .run(c -> c.task(GoTo.block(c.id("block"), c.num("n"), true)));
+        def("act.collect", ACTION, STACK, "sammle Items im Umkreis {n} ein", "pick up items within {n}").easy()
+                .in("n", Kind.NUM, "8")
+                .help("Läuft zu allen Items am Boden, das nächste zuerst. Was du nicht erreichen kannst, bleibt liegen.",
+                        "Walks to every item on the ground, nearest first. Items out of reach are left alone.")
+                .run(c -> c.task(GoTo.collect(c.num("n"), Integer.MAX_VALUE)));
         def("act.minexyz", ACTION, STACK, "baue den Block bei x {x} y {y} z {z} ab", "mine the block at x {x} y {y} z {z}")
                 .in("x", Kind.NUM, "0").in("y", Kind.NUM, "64").in("z", Kind.NUM, "0")
                 .help("Baut genau diesen Block ab. Er muss in Reichweite sein.", "Mines exactly this block. It must be within reach.")

@@ -271,10 +271,16 @@ public final class GoTo implements Task {
         };
     }
 
-    /** Läuft zum nächsten Mob oder Item und folgt ihm, wenn er weitergeht. Unerreichbare werden übersprungen. */
+    /** Drei Mal so weit außen herum reicht. Mehr würde bei jedem unerreichbaren Ziel lange aufhalten. */
+    private static int nodes(double radius) {
+        return (int) Math.min(MAX_NODES, 1500 + 30 * radius * radius);
+    }
+
+    /** Läuft zum nächsten Mob und folgt ihm, wenn er weitergeht. Unerreichbare werden übersprungen. */
     public static Task mob(String pattern, double radius) {
-        // Drei Mal so weit außen herum reicht. Mehr würde bei jedem Item oben im Laub lange aufhalten.
-        int nodes = (int) Math.min(MAX_NODES, 1500 + 30 * radius * radius);
+        if (pattern.equals("#item")) {
+            return collect(radius, 1);
+        }
         return new Task() {
             private final Set<Object> unreachable = new HashSet<>();
             private GoTo walk;
@@ -287,21 +293,17 @@ public final class GoTo implements Task {
             public boolean tick(Ctx c) {
                 GameApi g = c.game;
                 Mob m = nearest(g);
-                if (m == null) {
+                if (m == null || Math.hypot(m.x() - g.x(), m.z() - g.z()) <= 2 && Math.abs(m.y() - g.y()) < 2) {
                     return true;
-                }
-                boolean item = m.type() == Mob.Type.ITEM;
-                if (Math.hypot(m.x() - g.x(), m.z() - g.z()) <= (item ? 0.7 : 2) && Math.abs(m.y() - g.y()) < 2) {
-                    return !item || ++ticks > 15; // Items brauchen einen Moment zum Einsammeln
                 }
                 if (walk == null || Math.hypot(m.x() - px, m.z() - pz) > 1.5) {
                     px = m.x();
                     pz = m.z();
-                    walk = new GoTo(PathFinder.near(px, m.y(), pz, item ? 0.75 : 1.8), false, nodes);
+                    walk = new GoTo(PathFinder.near(px, m.y(), pz, 1.8), false, nodes(radius));
                 }
                 try {
                     if (walk.tick(c)) {
-                        if (item || ++rounds > 3) {
+                        if (++rounds > 3) {
                             return true;
                         }
                         walk = null;
@@ -309,8 +311,8 @@ public final class GoTo implements Task {
                 } catch (NoWay e) {
                     unreachable.add(m.handle());
                     walk = null;
-                    if (!item && nearest(g) == null) {
-                        throw e; // Items liegen oft irgendwo oben, ein Mob hinter einem Zaun ist eine Meldung wert.
+                    if (nearest(g) == null) {
+                        throw e;
                     }
                 }
                 return ++ticks > 20 * 60;
@@ -323,6 +325,65 @@ public final class GoTo implements Task {
                     }
                 }
                 return null;
+            }
+        };
+    }
+
+    /** Sammelt so viele Items vom Boden ein, das nächste zuerst. Unerreichbare, etwa oben im Laub, bleiben liegen. */
+    public static Task collect(double radius, int max) {
+        return new Task() {
+            private final Set<Object> unreachable = new HashSet<>();
+            private Object goal;
+            private GoTo walk;
+            private double px;
+            private double pz;
+            private boolean arrived;
+            private int waited;
+            private int ticks;
+            private int count;
+
+            @Override
+            public boolean tick(Ctx c) {
+                GameApi g = c.game;
+                Mob m = null;
+                Mob nearest = null;
+                for (Mob o : g.mobs(radius + 4)) {
+                    if (o.type() != Mob.Type.ITEM) {
+                        continue;
+                    }
+                    if (o.handle().equals(goal)) {
+                        m = o;
+                    } else if (nearest == null && o.distance() <= radius && !unreachable.contains(o.handle())) {
+                        nearest = o;
+                    }
+                }
+                if (m == null) {
+                    // Das Ziel ist weg, also eingesammelt. Weiter mit dem nächsten.
+                    if (goal != null && ++count >= max || nearest == null) {
+                        return true;
+                    }
+                    m = nearest;
+                    goal = m.handle();
+                    walk = null;
+                    arrived = false;
+                    waited = 0;
+                    ticks = 0;
+                }
+                if (arrived || Math.hypot(m.x() - g.x(), m.z() - g.z()) <= 0.7 && Math.abs(m.y() - g.y()) < 2) {
+                    return ++waited > 45; // Selbst Weggeworfenes ist nach zwei Sekunden aufgehoben, sonst ist kein Platz.
+                }
+                if (walk == null || Math.hypot(m.x() - px, m.z() - pz) > 1.5) {
+                    px = m.x();
+                    pz = m.z();
+                    walk = new GoTo(PathFinder.near(px, m.y(), pz, 0.75), false, nodes(radius));
+                }
+                try {
+                    arrived = walk.tick(c);
+                } catch (NoWay e) {
+                    unreachable.add(goal);
+                    goal = null;
+                }
+                return ++ticks > 20 * 60;
             }
         };
     }

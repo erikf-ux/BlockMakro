@@ -452,8 +452,8 @@ public class ActionTest {
         g.mobs.add(new Mob("oak_log", Mob.Type.ITEM, 6.5, 64, 0.5, 0.25, 0, "unten"));
         k.start(k.b("move.tomob", "mob", "#item", "n", 9)).run(400);
         assertNull(k.error());
-        assertTrue("steht bei " + g.x() + " " + g.z(), Math.hypot(g.x() - 6.5, g.z() - 0.5) < 0.8);
-        g.mobs.removeIf(m -> m.handle().equals("unten"));
+        assertEquals("nur das untere ist eingesammelt", 1, de.blockmakro.core.act.Hands.count(g, "oak_log"));
+        assertEquals(1, g.mobs.size());
         k.project.scripts.clear();
         k.start(k.b("move.tomob", "mob", "#item", "n", 9)).run(400);
         assertNull(k.error());
@@ -497,5 +497,20 @@ public class ActionTest {
         k.game.fill(4, 74, 4, 4, 75, 4, "oak_log");
         k.start(k.b("act.minenear", "block", "#logs", "n", 12)).run(400);
         assertEquals("In der Nähe, aber nicht erreichbar: Stamm (egal welcher)", k.error());
+    }
+
+    @Test
+    public void collectsEverythingWithinReach() {
+        Kit k = new Kit();
+        SimGame g = k.game;
+        g.fill(-3, 67, -3, -1, 67, -1, "oak_leaves");
+        double[][] items = {{4.5, 64, 1.5}, {6.2, 64, -3.8}, {-5.5, 64, 2.2}, {0.5, 64, 7.5}, {-1.5, 68, -1.5}, {14.5, 64, 0.5}};
+        for (int i = 0; i < items.length; i++) {
+            g.mobs.add(new Mob("oak_log", Mob.Type.ITEM, items[i][0], items[i][1], items[i][2], 0.25, 0, "i" + i));
+        }
+        k.start(k.b("act.collect", "n", 9)).run(1500);
+        assertNull(k.error());
+        assertEquals(4, de.blockmakro.core.act.Hands.count(g, "oak_log"));
+        assertEquals("oben im Laub und zu weit weg", 2, g.mobs.size());
     }
 }

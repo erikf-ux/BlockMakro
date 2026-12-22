@@ -100,8 +100,9 @@ public final class Examples {
                 k.in(k.b("ctl.while", "c", k.b("op.and", "a", k.b("op.lt", "a", k.b("sen.count", "item", "#logs"), "b", 32),
                         "b", k.b("sen.near", "block", "#logs", "n", 16))),
                         k.b("act.minenear", "block", "#logs", "n", 16),
-                        k.b("move.tomob", "mob", "#item", "n", 4)),
-                k.in(k.b("ctl.repeat", "n", 5), k.b("move.tomob", "mob", "#item", "n", 10)),
+                        k.b("act.collect", "n", 6)),
+                // Wenn das Laub zerfällt, fallen noch Stämme herunter.
+                k.in(k.b("ctl.repeat", "n", 4), k.b("act.collect", "n", 16), k.b("ctl.wait", "n", 5)),
                 k.b("act.say", "text", k.b("op.join", "a", k.t("Stämme: ", "Logs: "), "b", k.b("sen.count", "item", "#logs"))));
     }
 

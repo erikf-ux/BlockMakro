@@ -57,6 +57,7 @@ public final class InGameTest implements FabricClientGameTest {
             test("notaus_truhe", this::emergencyStopWithChest);
             test("umschalten", this::toggledSneaking);
             test("tod", this::death);
+            test("einsammeln", this::collecting);
             test("beispiel_baumfaeller", this::exampleLumberjack);
             test("beispiel_aufpasser", this::exampleGuard);
             test("beispiel_stripmine", this::exampleStripMine);
@@ -472,6 +473,19 @@ public final class InGameTest implements FabricClientGameTest {
         context.runOnClient(mc -> mc.player.setYRot(180));
         context.waitTicks(3);
         context.takeScreenshot("beispiel_treppe");
+    }
+
+    private void collecting() {
+        command("fill 3 " + Y + " 3 3 " + (Y + 4) + " 3 stone");
+        command("fill 2 " + Y + " 6 6 " + (Y + 1) + " 6 stone");
+        int[][] spots = {{4, Y, 1}, {-6, Y, 3}, {4, Y, 8}, {0, Y, 11}, {-3, Y, 9}, {3, Y + 5, 3}};
+        for (int[] s : spots) {
+            command("summon item " + (s[0] + 0.5) + " " + s[1] + " " + (s[2] + 0.5)
+                    + " {Item:{id:\"minecraft:emerald\",count:1},Motion:[0.0,0.0,0.0]}");
+        }
+        context.waitTicks(10);
+        run(2400, b("act.collect", "n", 14));
+        check(count("emerald") == 5, "eingesammelt: " + count("emerald") + " von 5, eins liegt unerreichbar oben");
     }
 
     /** Zehn echte Eichen, so wie sie in der Welt wachsen. */

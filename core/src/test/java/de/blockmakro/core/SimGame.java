@@ -128,6 +128,12 @@ public final class SimGame implements GameApi {
             vx *= friction;
             vz *= friction;
         }
+        for (Mob m : List.copyOf(mobs)) {
+            if (m.type() == Mob.Type.ITEM && Math.hypot(m.x() - px, m.z() - pz) < 1.2 && Math.abs(m.y() - py) < 1.2) {
+                mobs.remove(m);
+                collect(m.id());
+            }
+        }
         if (useDown) {
             if (using > 0 && --using == 0) {
                 food = Math.min(20, food + 5);
