@@ -488,17 +488,29 @@ public final class InGameTest implements FabricClientGameTest {
         check(count("emerald") == 5, "eingesammelt: " + count("emerald") + " von 5, eins liegt unerreichbar oben");
     }
 
-    /** Zehn echte Eichen, so wie sie in der Welt wachsen. */
+    /** Zwölf echte Eichen, so wie sie in der Welt wachsen, alle im Suchbereich des Makros. */
     private void exampleLumberjack() {
-        for (int x = -12; x <= 12; x += 6) {
-            command("place feature oak " + x + " " + Y + " 8");
-            command("place feature oak " + x + " " + Y + " 15");
+        for (int x = -9; x <= 9; x += 6) {
+            for (int z = 6; z <= 18; z += 6) {
+                command("place feature oak " + x + " " + Y + " " + z);
+            }
         }
         command("give @a iron_axe");
         context.waitTicks(10);
         context.takeScreenshot("beispiel_wald");
+        int before = logs();
         play(Examples.ALL.get(2).create(Lang.DE), 12000);
-        check(count("oak_log") >= 32, "Stämme: " + count("oak_log"));
+        int felled = before - logs();
+        int got = count("oak_log");
+        System.out.println("[BlockMakro-Test] Baumfäller: " + before + " Stämme im Wald, " + felled + " gefällt, " + got + " eingesammelt");
+        check(got >= 32, "nur " + got + " Stämme");
+        check(got >= felled - 4, felled + " gefällt, aber nur " + got + " eingesammelt");
+    }
+
+    /** Zählt alle Stämme auf dem Testplatz. */
+    private int logs() {
+        return context.computeOnClient(mc -> (int) BlockPos.betweenClosedStream(-15, Y, -15, 20, Y + 9, 30)
+                .filter(p -> mc.level.getBlockState(p).is(net.minecraft.world.level.block.Blocks.OAK_LOG)).count());
     }
 
     private void exampleGuard() {
