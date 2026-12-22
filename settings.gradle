@@ -1,0 +1,24 @@
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        mavenCentral()
+    }
+    plugins {
+        // Bis 1.21.11 ist das Spiel verschleiert, dafür gibt es die Variante mit "remap".
+        id 'net.fabricmc.fabric-loom' version "${loom_version}"
+        id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+    }
+}
+
+rootProject.name = 'blockmakro'
+
+include 'core'
+
+// Jede Minecraft-Version aus gradle.properties wird ein eigenes Teilprojekt mit eigener .jar.
+minecraft_versionen.split(',').collect { it.trim() }.findAll { it }.each { version ->
+    include version
+    project(":${version}").projectDir = file("versions/${version}")
+}

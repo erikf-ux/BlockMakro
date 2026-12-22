@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "blockmakro",
+  "version": "${version}",
+  "name": "BlockMakro",
+  "description": "Makros aus bunten Blöcken bauen: laufen, abbauen, platzieren, Schleifen, Bedingungen und mehr. / Build macros from coloured blocks.",
+  "authors": ["BlockMakro"],
+  "license": "MIT",
+  "icon": "assets/blockmakro/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["de.blockmakro.mc.BlockMakroClient"]
+  },
+  "mixins": ["blockmakro.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.17.3",
+    "minecraft": "${minecraft}",
+    "java": ">=${java}",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "de.blockmakro.mc.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "LocalPlayerMixin",
+    "MinecraftInvoker",
+    "MinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

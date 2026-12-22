@@ -1,0 +1,51 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap'
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.name}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api}"
+
+    // Nur für den Spieltest
+    productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${fabric_api}"
+    productionRuntimeMods fabricApi.module('fabric-client-gametest-api-v1', fabric_api)
+}
+
+apply from: rootProject.file('gradle/mod.gradle')
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'blockmakro-test'
+        enableGameTests = false
+        enableClientGameTests = true
+    }
+}
+
+// Der Spieltest startet das echte Minecraft mit der fertigen .jar und spielt die Makros durch:
+// ./gradlew :1.21.11:spieltest
+def gametestJar = tasks.register('gametestJar', Jar) {
+    from sourceSets.gametest.output
+    archiveClassifier = 'spieltest-dev'
+    destinationDirectory = layout.buildDirectory.dir('spieltest')
+}
+
+def remapGametestJar = tasks.register('remapGametestJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = gametestJar.flatMap { it.archiveFile }
+    archiveClassifier = 'spieltest'
+    destinationDirectory = layout.buildDirectory.dir('spieltest')
+    addNestedDependencies = false
+    classpath.from sourceSets.gametest.compileClasspath
+}
+
+tasks.register('spieltest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from remapGametestJar
+    jvmArgs.add '-Dfabric.client.gametest'
+    runDir = layout.buildDirectory.dir('spieltest/lauf')
+    // Dieselbe Java-Version, die auch der Minecraft-Launcher für dieses Spiel benutzt.
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(java_version as int)
+    }
+}

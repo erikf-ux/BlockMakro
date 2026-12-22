@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "blockmakro-test",
+  "version": "1.0.0",
+  "name": "BlockMakro Test",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": ["de.blockmakro.gametest.InGameTest"]
+  }
+}

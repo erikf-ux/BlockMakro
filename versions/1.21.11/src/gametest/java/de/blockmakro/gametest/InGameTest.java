@@ -1,0 +1,373 @@
+package de.blockmakro.gametest;
+
+import de.blockmakro.core.Lang;
+import de.blockmakro.core.Values;
+import de.blockmakro.core.lib.Examples;
+import de.blockmakro.core.model.Block;
+import de.blockmakro.core.model.Project;
+import de.blockmakro.core.model.ProjectIO;
+import de.blockmakro.core.run.Engine;
+import de.blockmakro.mc.BlockMakroClient;
+import de.blockmakro.mc.EditorScreen;
+import java.util.ArrayList;
+import java.util.List;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import org.lwjgl.glfw.GLFW;
+
+/** Spielt die Makros im echten Minecraft durch und macht dabei Bilder. */
+@SuppressWarnings("UnstableApiUsage")
+public final class InGameTest implements FabricClientGameTest {
+    /** Höhe der Füße in der flachen Testwelt. */
+    private static final int Y = -60;
+
+    private ClientGameTestContext context;
+    private TestSingleplayerContext world;
+    private Project project;
+    private final List<String> failures = new ArrayList<>();
+
+    @Override
+    public void runTest(ClientGameTestContext testContext) {
+        context = testContext;
+        context.getInput().resizeWindow(1920, 1080);
+        try (TestSingleplayerContext w = context.worldBuilder().create()) {
+            world = w;
+            w.getClientWorld().waitForChunksRender();
+            test("laufen", this::walking);
+            test("drehen", this::turning);
+            test("gang", this::tunnel);
+            test("bauen", this::placing);
+            test("turm", this::tower);
+            test("essen", this::eating);
+            test("truhe", this::chest);
+            test("herstellen", this::crafting);
+            test("weg", this::pathfinding);
+            test("baum", this::tree);
+            test("weizen", this::wheat);
+            test("monster", this::fighting);
+            test("ereignisse", this::events);
+            test("notaus", this::emergencyStop);
+            test("editor", this::editor);
+        }
+        if (!failures.isEmpty()) {
+            throw new AssertionError(String.join("\n", failures));
+        }
+    }
+
+    private void test(String name, Runnable body) {
+        try {
+            reset();
+            body.run();
+            System.out.println("[BlockMakro-Test] ok: " + name);
+        } catch (RuntimeException | AssertionError e) {
+            failures.add(name + ": " + e);
+            System.out.println("[BlockMakro-Test] FEHLER: " + name + ": " + e);
+            context.takeScreenshot("fehler_" + name);
+            context.runOnClient(mc -> BlockMakroClient.engine().stop(null));
+        }
+    }
+
+    // ---------------------------------------------------------------- Helfer
+
+    private void command(String c) {
+        world.getServer().runCommand(c);
+    }
+
+    private void reset() {
+        context.runOnClient(mc -> {
+            BlockMakroClient.engine().stop(null);
+            mc.setScreen(null);
+        });
+        command("gamemode survival @a");
+        command("difficulty easy");
+        command("effect clear @a");
+        command("clear @a");
+        command("fill -15 " + Y + " -15 20 " + (Y + 9) + " 30 air");
+        command("fill -15 " + (Y - 1) + " -15 20 " + (Y - 1) + " 30 grass_block");
+        command("kill @e[type=!player]");
+        command("tp @a 0.5 " + Y + " 0.5 0 0");
+        command("effect give @a instant_health 1 10");
+        command("effect give @a saturation 1 10");
+        project = new Project("Test");
+        context.waitTicks(10);
+    }
+
+    private Block b(String op, Object... args) {
+        Block b = project.create(op);
+        for (int i = 0; i < args.length; i += 2) {
+            if (args[i + 1] instanceof Block v) {
+                b.with((String) args[i], v);
+            } else {
+                b.with((String) args[i], Values.str(args[i + 1]));
+            }
+        }
+        return b;
+    }
+
+    private static Block in(Block outer, Block... inner) {
+        outer.setBranch(0, chain(inner));
+        return outer;
+    }
+
+    private static Block chain(Block... blocks) {
+        for (int i = 0; i + 1 < blocks.length; i++) {
+            blocks[i].setNext(blocks[i + 1]);
+        }
+        return blocks[0];
+    }
+
+    private void run(int maxTicks, Block... blocks) {
+        project.scripts.clear();
+        Block hat = b("event.start");
+        hat.setNext(chain(blocks));
+        project.scripts.add(hat);
+        ProjectIO.addMissingNames(project);
+        play(project, maxTicks);
+    }
+
+    private void play(Project p, int maxTicks) {
+        context.runOnClient(mc -> BlockMakroClient.engine().start(p));
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, maxTicks);
+        String error = context.computeOnClient(mc -> {
+            Engine.Notice n = BlockMakroClient.engine().notice();
+            return n != null && n.error() ? n.text().de() : null;
+        });
+        if (error != null) {
+            throw new AssertionError("Makro meldet: " + error);
+        }
+    }
+
+    private String block(int x, int y, int z) {
+        return context.computeOnClient(mc -> BuiltInRegistries.BLOCK.getKey(mc.level.getBlockState(new BlockPos(x, y, z)).getBlock())
+                .getPath());
+    }
+
+    private int count(String item) {
+        return context.computeOnClient(mc -> de.blockmakro.core.act.Hands.count(BlockMakroClient.game(), item));
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) {
+            throw new AssertionError(what);
+        }
+    }
+
+    private void at(double x, double y, double z) {
+        double[] p = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+        check(Math.abs(p[0] - x) < 0.2 && Math.abs(p[1] - y) < 0.2 && Math.abs(p[2] - z) < 0.2,
+                "steht bei " + p[0] + " " + p[1] + " " + p[2] + " statt " + x + " " + y + " " + z);
+    }
+
+    // ---------------------------------------------------------------- Prüfungen
+
+    private void walking() {
+        run(400, b("move.walk", "dir", "forward", "n", 6), b("move.walk", "dir", "left", "n", 3),
+                b("move.walk", "dir", "back", "n", 2), b("move.walk", "dir", "right", "n", 1));
+        at(2.5, Y, 4.5);
+        run(600, in(b("ctl.repeat", "n", 12), b("move.walk", "n", 1)));
+        at(2.5, Y, 16.5);
+        run(200, b("move.sprint", "on", "on"), b("move.walk", "dir", "forward", "n", 8));
+        at(2.5, Y, 24.5);
+    }
+
+    private void turning() {
+        run(100, b("move.turn", "dir", "right", "n", 90), b("move.turn", "dir", "down", "n", 30));
+        float[] v = context.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()});
+        check(Math.abs(v[0] - 90) < 0.1 && Math.abs(v[1] - 30) < 0.1, "Blick " + v[0] + " / " + v[1]);
+        run(400, in(b("ctl.repeat", "n", 4), b("move.walk", "n", 3), b("move.turn", "dir", "right", "n", 90)));
+        at(0.5, Y, 0.5);
+    }
+
+    private void tunnel() {
+        command("fill -3 " + Y + " 1 3 " + (Y + 4) + " 14 stone");
+        command("give @a iron_pickaxe");
+        command("give @a torch 16");
+        context.waitTicks(5);
+        run(3000, in(b("ctl.repeat", "n", 8), b("inv.tool", "where", "front_up"), b("act.mine", "where", "front_up"),
+                b("act.mine", "where", "front"), b("move.walk", "n", 1)),
+                b("act.place", "item", "torch", "where", "back"));
+        at(0.5, Y, 8.5);
+        for (int z = 1; z <= 8; z++) {
+            check(block(0, Y + 1, z).equals("air"), "oben steht noch " + block(0, Y + 1, z) + " bei " + z);
+        }
+        check(block(0, Y, 7).equals("torch"), "keine Fackel, sondern " + block(0, Y, 7));
+        check(count("cobblestone") >= 12, "nur " + count("cobblestone") + " Bruchstein eingesammelt");
+        context.takeScreenshot("spiel_gang");
+    }
+
+    private void placing() {
+        command("give @a stone 10");
+        command("setblock 0 " + Y + " 1 chest");
+        context.waitTicks(5);
+        run(200, b("act.place", "item", "stone", "where", "front_up"));
+        check(block(0, Y + 1, 1).equals("stone"), "auf der Truhe ist " + block(0, Y + 1, 1));
+        check(context.computeOnClient(mc -> mc.screen == null), "die Truhe ist aufgegangen");
+        run(200, b("act.place", "item", "stone", "where", "left"), b("act.mine", "where", "left"));
+        check(block(1, Y, 0).equals("air"), "links steht " + block(1, Y, 0));
+    }
+
+    private void tower() {
+        command("give @a cobblestone 10");
+        context.waitTicks(5);
+        run(600, b("move.face", "dir", "down"), in(b("ctl.repeat", "n", 4), b("move.jump"),
+                b("act.place", "item", "cobblestone", "where", "down"), b("ctl.wait", "n", 0.5)));
+        at(0.5, Y + 4, 0.5);
+    }
+
+    private void eating() {
+        command("give @a bread 5");
+        command("effect give @a hunger 20 200");
+        context.waitFor(mc -> mc.player.getFoodData().getFoodLevel() < 10, 600);
+        command("effect clear @a");
+        run(300, b("act.eat"));
+        check(count("bread") == 4, "Brot übrig: " + count("bread"));
+        check(context.computeOnClient(mc -> !mc.options.keyUse.isDown()), "rechte Maustaste hängt");
+    }
+
+    private void chest() {
+        command("setblock 0 " + Y + " 2 chest");
+        command("give @a cobblestone 256");
+        command("give @a diamond 3");
+        context.waitTicks(5);
+        run(400, b("move.lookat", "x", 0, "y", Y, "z", 2), b("inv.open", "where", "target"),
+                b("inv.put", "item", "cobblestone", "from", "all"),
+                b("var.set", "v", "drin", "x", b("sen.stored", "item", "cobblestone")), b("inv.close"));
+        context.waitTicks(5);
+        check(count("cobblestone") == 0 && count("diamond") == 3, "Inventar: " + count("cobblestone") + " / " + count("diamond"));
+        double in = context.computeOnClient(mc -> Values.num(BlockMakroClient.engine().var("drin")));
+        check(in == 256, "in der Truhe gezählt: " + in);
+        run(400, b("inv.open", "where", "target"), b("inv.take", "item", "*"), b("inv.close"));
+        context.waitTicks(5);
+        check(count("cobblestone") == 256, "zurück: " + count("cobblestone"));
+        check(context.computeOnClient(mc -> mc.screen == null), "Fenster noch offen");
+    }
+
+    private void crafting() {
+        command("recipe give @a *");
+        command("give @a oak_planks 20");
+        command("setblock 0 " + Y + " 2 crafting_table");
+        context.waitTicks(20);
+        run(400, b("inv.craft", "n", 8, "item", "stick"));
+        context.waitTicks(5);
+        check(count("stick") == 8 && count("oak_planks") == 16, "Stöcke " + count("stick") + ", Bretter " + count("oak_planks"));
+        run(400, b("move.lookat", "x", 0, "y", Y, "z", 2), b("inv.open", "where", "target"),
+                b("inv.craft", "n", 1, "item", "chest"), b("inv.close"));
+        context.waitTicks(5);
+        check(count("chest") == 1, "Truhen: " + count("chest"));
+    }
+
+    private void pathfinding() {
+        command("fill -5 " + Y + " 4 5 " + (Y + 3) + " 4 stone");
+        command("fill -3 " + (Y - 1) + " 8 3 " + (Y - 1) + " 9 lava");
+        command("fill 7 " + Y + " 14 9 " + Y + " 20 stone");
+        command("fill 7 " + (Y + 1) + " 16 9 " + (Y + 1) + " 20 stone");
+        context.waitTicks(5);
+        run(2000, b("move.goto", "x", 0, "y", Y, "z", 12));
+        at(0.5, Y, 12.5);
+        run(2000, b("move.goto", "x", 8, "y", Y + 2, "z", 18));
+        at(8.5, Y + 2, 18.5);
+    }
+
+    private void tree() {
+        command("fill 4 " + (Y + 3) + " 4 8 " + (Y + 4) + " 8 oak_leaves[persistent=true]");
+        command("fill 6 " + Y + " 6 6 " + (Y + 4) + " 6 oak_log");
+        command("give @a iron_axe");
+        context.waitTicks(5);
+        run(4000, in(b("ctl.while", "c", b("sen.near", "block", "#logs", "n", 10)),
+                b("act.minenear", "block", "#logs", "n", 10)),
+                in(b("ctl.repeat", "n", 4), b("move.tomob", "mob", "#item", "n", 8)));
+        for (int y = 0; y <= 4; y++) {
+            check(block(6, Y + y, 6).equals("air"), "Stamm steht noch in Höhe " + y);
+        }
+        check(count("oak_log") >= 3, "eingesammelt: " + count("oak_log"));
+    }
+
+    private void wheat() {
+        command("fill -3 " + (Y - 1) + " 1 0 " + (Y - 1) + " 6 farmland[moisture=7]");
+        command("fill -3 " + Y + " 1 0 " + Y + " 6 wheat[age=7]");
+        command("give @a wheat_seeds 32");
+        context.waitTicks(5);
+        Project farm = Examples.ALL.get(1).create(Lang.DE);
+        play(farm, 6000);
+        int young = 0;
+        for (int x = -3; x <= 0; x++) {
+            for (int z = 1; z <= 6; z++) {
+                BlockPos p = new BlockPos(x, Y, z);
+                young += context.computeOnClient(mc -> BlockMakroClient.game().block(p.getX(), p.getY(), p.getZ()))
+                        .id().equals("wheat") ? 1 : 0;
+            }
+        }
+        check(young == 24, "neu gesät: " + young + " von 24");
+        check(count("wheat") > 10, "Weizen: " + count("wheat"));
+        context.takeScreenshot("spiel_feld");
+    }
+
+    private void fighting() {
+        command("give @a diamond_sword");
+        command("summon husk 0.5 " + Y + " 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b}");
+        context.waitTicks(10);
+        run(600, b("inv.hold", "item", "diamond_sword"),
+                in(b("ctl.while", "c", b("sen.mob", "mob", "husk", "n", 5)), b("act.hitmob", "mob", "#hostile")));
+        check(context.computeOnClient(mc -> BlockMakroClient.game().mobs(6).stream().noneMatch(m -> m.id().equals("husk"))),
+                "Wüstenzombie lebt noch");
+    }
+
+    private void events() {
+        project.scripts.clear();
+        Block key = b("event.key", "key", "key.keyboard.g");
+        key.setNext(b("var.change", "v", "taste", "x", 1));
+        Block chat = b("event.chat", "text", ".los");
+        chat.setNext(b("var.change", "v", "chat", "x", 1));
+        project.scripts.add(key);
+        project.scripts.add(chat);
+        ProjectIO.addMissingNames(project);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+        context.waitTicks(3);
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_G, 4);
+        context.waitTicks(3);
+        context.runOnClient(mc -> mc.player.connection.sendChat(".los"));
+        context.waitTicks(3);
+        double pressed = context.computeOnClient(mc -> Values.num(BlockMakroClient.engine().var("taste")));
+        double said = context.computeOnClient(mc -> Values.num(BlockMakroClient.engine().var("chat")));
+        check(pressed == 1 && said == 1, "Taste " + pressed + ", Chat " + said);
+    }
+
+    private void emergencyStop() {
+        project.scripts.clear();
+        Block hat = b("event.start");
+        hat.setNext(chain(b("move.sneak", "on", "on"), b("move.keep", "dir", "forward"), b("ctl.wait", "n", 60)));
+        project.scripts.add(hat);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+        context.waitTicks(20);
+        context.takeScreenshot("spiel_anzeige");
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_H, 3);
+        context.waitTicks(3);
+        check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE), "läuft weiter");
+        check(context.computeOnClient(mc -> !mc.options.keyUp.isDown() && !mc.options.keyShift.isDown()), "Taste hängt");
+        double z = context.computeOnClient(mc -> mc.player.getZ());
+        context.waitTicks(20);
+        check(context.computeOnClient(mc -> mc.player.getZ()) - z < 0.4, "Figur läuft weiter");
+    }
+
+    private void editor() {
+        context.runOnClient(mc -> {
+            BlockMakroClient.editor().settings.lang = Lang.DE;
+            BlockMakroClient.editor().settings.lesson = -1;
+        });
+        context.getInput().pressKey(GLFW.GLFW_KEY_K);
+        context.waitFor(mc -> mc.screen instanceof EditorScreen, 40);
+        context.waitTicks(5);
+        context.takeScreenshot("editor_leer");
+        context.getInput().pressKey(GLFW.GLFW_KEY_F1);
+        context.waitTicks(5);
+        context.takeScreenshot("editor_hilfe");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        context.getInput().pressKey(GLFW.GLFW_KEY_K);
+        context.waitTicks(5);
+        check(context.computeOnClient(mc -> mc.screen == null), "K schließt den Editor nicht");
+    }
+}

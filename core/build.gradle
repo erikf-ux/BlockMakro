@@ -1,0 +1,22 @@
+// Der Kern: Blöcke, Ausführung, Wegsuche und Editor. Kennt kein Minecraft und gilt für alle Versionen.
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    // Java 21, damit derselbe Kern auch in Minecraft 1.21.11 läuft.
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test') {
+    systemProperty 'java.awt.headless', 'true'
+}

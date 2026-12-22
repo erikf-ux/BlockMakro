@@ -1,0 +1,43 @@
+// Gemeinsame Einstellungen für alle Minecraft-Versionen.
+version = "${mod_version}+${project.name}"
+
+base {
+    archivesName = 'blockmakro'
+}
+
+def core = project(':core')
+evaluationDependsOn(':core')
+
+dependencies {
+    implementation core
+}
+
+loom {
+    mods {
+        blockmakro {
+            sourceSet sourceSets.main
+            sourceSet core.sourceSets.main
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = java_version as int
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('processResources') {
+    // Bild und Sprachdateien sind in jeder Version gleich.
+    from rootProject.file('gemeinsam')
+    def values = [version: mod_version, minecraft: project.name, java: java_version]
+    inputs.properties values
+    filesMatching('fabric.mod.json') {
+        expand values
+    }
+}
+
+tasks.named('jar') {
+    // Der Kern wird direkt mit in die .jar gepackt, man braucht also nur diese eine Datei.
+    from core.sourceSets.main.output
+    from rootProject.file('LICENSE')
+}
