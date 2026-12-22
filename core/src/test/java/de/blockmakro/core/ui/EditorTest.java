@@ -608,4 +608,26 @@ public class EditorTest {
         assertEquals(wy, e.work.toWorldY(200), 0.01);
         assertTrue(e.work.project.zoom > 1);
     }
+
+    /** Tippt einen Suchtext in die Blockauswahl, drückt Enter und meldet, was gewählt wurde. */
+    private String search(String text) {
+        String[] chosen = {null};
+        e.dialogs.pick(Library.get("sen.is").input("block"), "stone", v -> chosen[0] = v);
+        render(0, 0);
+        type(text);
+        render(0, 0);
+        press(Keys.ENTER, false);
+        assertFalse("Auswahl ist noch offen", e.dialogs.isOpen());
+        return chosen[0];
+    }
+
+    @Test
+    public void searchPutsTheBestMatchFirst() {
+        assertEquals("nicht Blasseichenstamm", "oak_log", search("eichenst"));
+        assertEquals("nicht Bruchstein", "stone", search("Stein"));
+        assertEquals("pale_oak_log", search("blass"));
+        assertEquals("#logs", search("stamm"));
+        assertEquals("geht auch mit der Id", "crafting_table", search("crafting table"));
+        assertNull("ohne Text bleibt alles, wie es war", search(""));
+    }
 }

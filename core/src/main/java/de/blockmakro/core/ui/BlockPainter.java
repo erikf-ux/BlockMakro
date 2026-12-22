@@ -39,7 +39,7 @@ final class BlockPainter {
             color = 0xFF7A7F8A;
         }
         int id = b.block.id;
-        int mark = id == errorId && id != 0 ? Theme.RED : active.test(id) ? Theme.GLOW : id == selectedId && id != 0 ? Theme.WHITE : 0;
+        int mark = id == errorId && id != 0 ? Theme.RED : active.test(id) ? Theme.GLOW : id == selectedId && id != 0 ? p.theme.panelText() : 0;
         if (shape == Shape.REPORTER) {
             if (mark != 0) {
                 p.pill(b.x - 2, b.y - 2, b.w + 4, b.h + 4, mark);

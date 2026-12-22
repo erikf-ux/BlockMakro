@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bauen-${{ github.ref }}
+  group: bauen-${{ github.ref }}-${{ inputs.nur }}
   cancel-in-progress: true
 
 jobs:
@@ -72,7 +72,7 @@ jobs:
             versions/*/build/spieltest/lauf/crash-reports
       - name: Ergebnisse in den Zweig „ergebnisse“ legen
         # Nur beim Entwickeln, damit man Bilder und .jar ohne Anmeldung ansehen kann.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/entwicklung' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/entwicklung' && !inputs.nur }}
         env:
           ZIEL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
         run: |

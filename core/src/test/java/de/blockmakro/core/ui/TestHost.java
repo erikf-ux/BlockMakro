@@ -6,7 +6,7 @@ import java.util.List;
 /** Spielersatz für den Editor in Tests. */
 public final class TestHost implements Host {
     private static final String[] BLOCKS = {"stone", "Stein", "cobblestone", "Bruchstein", "dirt", "Erde", "grass_block", "Grasblock",
-        "oak_log", "Eichenstamm", "birch_log", "Birkenstamm", "oak_leaves", "Eichenlaub", "oak_planks", "Eichenholzbretter",
+        "pale_oak_log", "Blasseichenstamm", "oak_log", "Eichenstamm", "birch_log", "Birkenstamm", "oak_leaves", "Eichenlaub", "oak_planks", "Eichenholzbretter",
         "sand", "Sand", "gravel", "Kies", "coal_ore", "Steinkohle", "iron_ore", "Eisenerz", "diamond_ore", "Diamanterz",
         "deepslate_diamond_ore", "Tiefenschiefer-Diamanterz", "farmland", "Ackerboden", "wheat", "Weizenpflanzen", "torch", "Fackel",
         "chest", "Truhe", "crafting_table", "Werkbank", "furnace", "Ofen", "water", "Wasser", "lava", "Lava", "obsidian", "Obsidian",

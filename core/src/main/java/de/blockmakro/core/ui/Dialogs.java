@@ -14,6 +14,7 @@ import de.blockmakro.core.model.Project;
 import de.blockmakro.core.model.ProjectIO;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -243,7 +244,8 @@ final class Dialogs {
                 for (int i = scroll / row; i < shown.size() && i * row - scroll < h; i++) {
                     Host.Entry e = shown.get(i);
                     int ry = top + i * row - scroll;
-                    boolean hot = ui.over(x, Math.max(ry, top), bw - 5, row) && ui.my < top + h;
+                    boolean enters = i == 0 && !query.text.isBlank(); // den nimmt die Eingabetaste
+                    boolean hot = enters || ui.over(x, Math.max(ry, top), bw - 5, row) && ui.my < top + h;
                     if (hot || e.id().equals(value)) {
                         p.round(x, ry, bw - 5, row, hot ? p.theme.hover() : Theme.mix(p.theme.panel(), Theme.BLUE, 0.2));
                     }
@@ -269,7 +271,9 @@ final class Dialogs {
 
             @Override
             void enter() {
-                if (!shown.isEmpty()) {
+                if (query.text.isBlank()) {
+                    close();
+                } else if (!shown.isEmpty()) {
                     choose(shown.get(0).id());
                 }
             }
@@ -277,11 +281,25 @@ final class Dialogs {
             @Override
             void changed() {
                 String q = query.text.toLowerCase(Locale.ROOT).trim();
-                shown = all.stream().filter(e -> e.name().toLowerCase(Locale.ROOT).contains(q)
-                        || e.id().contains(q.replace(' ', '_'))).toList();
+                shown = all.stream().filter(e -> rank(e, q) >= 0).sorted(Comparator.comparingInt(e -> rank(e, q))).toList();
                 editor.ui.scrollTo("pick", 0);
             }
         };
+    }
+
+    /** Wie gut ein Eintrag zum Suchtext passt: 0 = genau, 1 = Anfang, 2 = Wortanfang, 3 = mittendrin, 4 = nur die Id, -1 = nicht. */
+    private static int rank(Host.Entry e, String q) {
+        String name = e.name().toLowerCase(Locale.ROOT);
+        if (name.equals(q)) {
+            return 0;
+        }
+        if (name.startsWith(q)) {
+            return 1;
+        }
+        if (name.contains(" " + q) || name.contains("-" + q)) {
+            return 2;
+        }
+        return name.contains(q) ? 3 : e.id().contains(q.replace(' ', '_')) ? 4 : -1;
     }
 
     void key(Consumer<String> then) {
