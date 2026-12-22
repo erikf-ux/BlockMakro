@@ -32,7 +32,6 @@ public final class InGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext testContext) {
         context = testContext;
-        context.getInput().resizeWindow(1920, 1080);
         try (TestSingleplayerContext w = context.worldBuilder().create()) {
             world = w;
             w.getClientWorld().waitForChunksRender();
@@ -357,6 +356,9 @@ public final class InGameTest implements FabricClientGameTest {
             BlockMakroClient.editor().settings.lang = Lang.DE;
             BlockMakroClient.editor().settings.lesson = -1;
         });
+        // Erst hier groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
+        context.getInput().resizeWindow(1920, 1080);
+        context.waitTicks(5);
         context.getInput().pressKey(GLFW.GLFW_KEY_K);
         context.waitFor(mc -> mc.screen instanceof EditorScreen, 40);
         context.waitTicks(5);

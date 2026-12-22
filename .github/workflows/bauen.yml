@@ -2,6 +2,7 @@ name: Bauen
 
 on:
   push:
+    branches: [main, entwicklung]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +38,8 @@ jobs:
     needs: bauen
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -61,3 +64,18 @@ jobs:
             versions/*/build/spieltest/lauf/screenshots
             versions/*/build/spieltest/lauf/logs
             versions/*/build/spieltest/lauf/crash-reports
+      - name: Ergebnisse in den Zweig „ergebnisse“ legen
+        # Nur beim Entwickeln, damit man Bilder und .jar ohne Anmeldung ansehen kann.
+        if: ${{ !cancelled() && github.ref == 'refs/heads/entwicklung' }}
+        env:
+          ZIEL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          mkdir -p ergebnis && cd ergebnis
+          for d in ../versions/*/; do
+            v=$(basename "$d"); mkdir -p "$v"
+            cp -r "$d"build/spieltest/lauf/screenshots "$d"build/spieltest/lauf/logs "$d"build/spieltest/lauf/crash-reports "$v"/ 2>/dev/null || true
+            cp "$d"build/libs/*.jar "$v"/ 2>/dev/null || true
+          done
+          git init -q -b ergebnisse && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Ergebnisse von ${{ github.sha }}"
+          git push -q --force "$ZIEL" ergebnisse

@@ -42,7 +42,7 @@ def remapGametestJar = tasks.register('remapGametestJar', net.fabricmc.loom.task
 
 tasks.register('spieltest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
     mods.from remapGametestJar
-    jvmArgs.add '-Dfabric.client.gametest'
+    jvmArgs.addAll '-Dfabric.client.gametest', '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
     runDir = layout.buildDirectory.dir('spieltest/lauf')
     // Dieselbe Java-Version, die auch der Minecraft-Launcher für dieses Spiel benutzt.
     javaLauncher = javaToolchains.launcherFor {
