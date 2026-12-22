@@ -12,15 +12,6 @@ dependencies {
     implementation core
 }
 
-loom {
-    mods {
-        blockmakro {
-            sourceSet sourceSets.main
-            sourceSet core.sourceSets.main
-        }
-    }
-}
-
 tasks.withType(JavaCompile).configureEach {
     options.release = java_version as int
     options.encoding = 'UTF-8'
