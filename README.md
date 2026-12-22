@@ -6,7 +6,7 @@ Makros für Minecraft aus bunten Blöcken bauen, so wie in Scratch: laufen, abba
 
 1. [Fabric Loader](https://fabricmc.net/use/installer/) für Minecraft **1.21.11** installieren.
 2. [Fabric API](https://modrinth.com/mod/fabric-api) für 1.21.11 herunterladen.
-3. Die Fabric API und `blockmakro-1.0.1-mc1.21.11.jar` in den Ordner `mods` legen.
+3. Die Fabric API und `blockmakro-1.1.0-mc1.21.11.jar` in den Ordner `mods` legen.
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
    - Linux: `~/.minecraft/mods`
@@ -31,7 +31,27 @@ Makros für Minecraft aus bunten Blöcken bauen, so wie in Scratch: laufen, abba
 5. Aus „Bewegung“ den Block „gehe vorwärts 1 Blöcke“ in die Schleife legen.
 6. Auf „Start“ klicken. Deine Figur läuft, bis etwas im Weg ist.
 
-Fertige Beispiele findest du im Editor unter „?“: Stripmine, Weizenfarm, Baumfäller, Treppe nach unten und Aufpasser.
+Fertige Beispiele findest du im Editor unter „?“: Stripmine, Weizenfarm, Baumfäller, Treppe nach unten, Aufpasser und Bruchstein-Generator.
+
+## Dauerabbau (Toggle Mine)
+
+Der Block „Dauerabbau an für alles“ aus „Aktionen“ hält die linke Maustaste für dich gedrückt. Abgebaut wird, was im Fadenkreuz ist, mit normaler Geschwindigkeit und Reichweite. Er bleibt an, auch wenn das Skript zu Ende ist, bis du ihn ausschaltest oder das Makro stoppst.
+
+- **Mit einer Taste umschalten:** „wenn Taste R gedrückt wird“ und darunter „Dauerabbau umschalten“. Das Makro muss dafür laufen.
+- **Nur einen Block abbauen:** Statt „alles“ zum Beispiel „Bruchstein“ wählen. Dann bleibt die Wand dahinter stehen.
+- **Nebenbei anderes tun:** Beim Platzieren, Essen, Kämpfen und an der Truhe macht er Pause. Danach geht es mit demselben Werkzeug an derselben Stelle weiter.
+
+## Haltbarkeit prüfen
+
+| Block | Wozu |
+| --- | --- |
+| wenn Haltbarkeit in der Hand unter 10 % fällt | startet ein Skript, kurz bevor etwas kaputtgeht |
+| Haltbarkeit in der Hand unter 10 %? | Bedingung für „falls“ und „solange“ |
+| habe ich Spitzhacke mit mindestens 10 % Haltbarkeit? | prüft, ob noch Ersatz da ist |
+| nimm Spitzhacke mit mindestens 10 % Haltbarkeit | wechselt zum Ersatz, ohne Ersatz hält das Makro an |
+| Haltbarkeit in der Hand in % | der Wert selbst, auch in Punkten |
+
+Statt „in der Hand“ gehen auch die zweite Hand, jedes Rüstungsteil und die schwächste Rüstung. Das Beispiel „Bruchstein-Generator“ zeigt alles zusammen.
 
 ## Gut zu wissen
 

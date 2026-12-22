@@ -2,6 +2,7 @@ package de.blockmakro.gametest;
 
 import de.blockmakro.core.Lang;
 import de.blockmakro.core.Values;
+import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.lib.Examples;
 import de.blockmakro.core.model.Block;
 import de.blockmakro.core.model.Project;
@@ -57,17 +58,22 @@ public final class InGameTest implements FabricClientGameTest {
             test("notaus_truhe", this::emergencyStopWithChest);
             test("umschalten", this::toggledSneaking);
             test("tod", this::death);
+            test("haltbarkeit", this::durability);
+            test("dauerabbau", this::toggledMining);
+            test("dauerabbau_nebenbei", this::miningBesideOtherWork);
             test("einsammeln", this::collecting);
             test("beispiel_baumfaeller", this::exampleLumberjack);
             test("beispiel_aufpasser", this::exampleGuard);
             test("beispiel_stripmine", this::exampleStripMine);
             test("beispiel_treppe", this::exampleStairs);
+            test("beispiel_generator", this::exampleGenerator);
             // Erst jetzt groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
             context.getInput().resizeWindow(1920, 1080);
             context.waitTicks(5);
             test("editor", this::editor);
             test("maus", this::buildWithMouse);
             test("offener_editor", this::runWithOpenEditor);
+            test("beispiel_oeffnen", this::openExampleFromHelp);
         }
         if (!failures.isEmpty()) {
             throw new AssertionError(String.join("\n", failures));
@@ -445,6 +451,162 @@ public final class InGameTest implements FabricClientGameTest {
         context.waitTicks(5);
     }
 
+    private double value(String variable) {
+        return context.computeOnClient(mc -> Values.num(BlockMakroClient.engine().var(variable)));
+    }
+
+    /** Wie viele Benutzungen allen Items dieser Sorte zusammen noch bleiben. */
+    private int left(String item) {
+        return context.computeOnClient(mc -> {
+            int sum = 0;
+            for (int i = 0; i < 36; i++) {
+                GameApi.Item it = BlockMakroClient.game().item(i);
+                sum += it.id().equals(item) ? it.maxDamage() - it.damage() : 0;
+            }
+            return sum;
+        });
+    }
+
+    private String held() {
+        return context.computeOnClient(mc -> BlockMakroClient.game().item(BlockMakroClient.game().slot()).id());
+    }
+
+    private Block durabilityOf(String what, String unit) {
+        return b("var.set", "v", what + unit, "x", b("sen.tool", "what", what, "unit", unit));
+    }
+
+    /** Echte abgenutzte Items: Werte ablesen, und vor dem Zerbrechen wechselt das Makro die Spitzhacke. */
+    private void durability() {
+        command("item replace entity @a hotbar.0 with iron_pickaxe[damage=226]");
+        command("item replace entity @a inventory.5 with diamond_pickaxe[damage=561]");
+        command("item replace entity @a weapon.offhand with shield[damage=84]");
+        command("item replace entity @a armor.head with iron_helmet[damage=100]");
+        command("item replace entity @a armor.chest with elytra[damage=431]");
+        command("item replace entity @a armor.legs with iron_leggings");
+        command("item replace entity @a armor.feet with iron_boots[damage=39]");
+        command("give @a iron_chestplate");
+        context.waitTicks(5);
+        run(100, b("inv.slot", "n", 1), b("ctl.wait", "n", 0.2), durabilityOf("hand", "percent"), durabilityOf("hand", "points"),
+                durabilityOf("offhand", "percent"), durabilityOf("head", "percent"), durabilityOf("chest", "points"),
+                durabilityOf("legs", "percent"), durabilityOf("feet", "percent"), durabilityOf("armor", "points"));
+        String got = value("handpercent") + " " + value("handpoints") + " " + value("offhandpercent") + " " + value("headpercent") + " "
+                + value("chestpoints") + " " + value("legspercent") + " " + value("feetpercent") + " " + value("armorpoints");
+        check(got.equals("9.0 24.0 75.0 39.0 1.0 100.0 80.0 1.0"), "Haltbarkeit gelesen: " + got);
+
+        command("fill 0 " + (Y + 1) + " 1 0 " + (Y + 1) + " 4 stone");
+        context.waitTicks(5);
+        project.scripts.clear();
+        Block start = b("event.start");
+        start.setNext(b("act.keepmine", "on", "on"));
+        Block worn = b("event.worn", "what", "hand", "n", 9);
+        worn.setNext(b("inv.good", "item", "#pickaxes", "n", 9));
+        project.scripts.add(start);
+        project.scripts.add(worn);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+        waitForBlock(0, Y + 1, 4, "air", 300);
+        context.waitTicks(5);
+        check(held().equals("diamond_pickaxe"), "in der Hand: " + held());
+        check(left("iron_pickaxe") == 22 && left("diamond_pickaxe") == 998,
+                "übrig: Eisen " + left("iron_pickaxe") + ", Diamant " + left("diamond_pickaxe"));
+    }
+
+    private void waitForBlock(int x, int y, int z, String id, int ticks) {
+        for (int i = 0; i < ticks; i += 2) {
+            if (block(x, y, z).equals(id)) {
+                return;
+            }
+            context.waitTicks(2);
+        }
+        throw new AssertionError("bei " + x + " " + y + " " + z + " ist " + block(x, y, z) + " statt " + id + ", Meldung: "
+                + context.computeOnClient(mc -> String.valueOf(BlockMakroClient.engine().notice())));
+    }
+
+    private void toggledMining() {
+        command("give @a iron_pickaxe");
+        command("fill 0 " + (Y + 1) + " 1 0 " + (Y + 1) + " 6 stone");
+        context.waitTicks(5);
+        project.scripts.clear();
+        Block start = b("event.start");
+        start.setNext(chain(b("inv.good", "item", "#pickaxes", "n", 50), b("act.keepmine", "on", "on")));
+        Block key = b("event.key", "key", "key.keyboard.g");
+        key.setNext(b("act.keepmine", "on", "toggle"));
+        project.scripts.add(start);
+        project.scripts.add(key);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+        context.waitTicks(12);
+        context.takeScreenshot("spiel_dauerabbau");
+        waitForBlock(0, Y + 1, 4, "air", 300);
+        context.waitTicks(20);
+        check(block(0, Y + 1, 5).equals("stone"), "weiter als die normale Reichweite");
+        check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING), "läuft nicht mehr");
+
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_G, 3);
+        context.waitTicks(3);
+        command("setblock 0 " + (Y + 1) + " 1 stone");
+        context.waitTicks(40);
+        check(block(0, Y + 1, 1).equals("stone"), "Taste schaltet nicht aus");
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_G, 3);
+        waitForBlock(0, Y + 1, 1, "air", 100);
+
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_H, 3);
+        context.waitTicks(3);
+        command("setblock 0 " + (Y + 1) + " 1 stone");
+        context.waitTicks(40);
+        check(block(0, Y + 1, 1).equals("stone"), "baut nach dem Not-Aus weiter ab");
+        check(context.computeOnClient(mc -> !BlockMakroClient.game().isMining()), "Maustaste hängt");
+    }
+
+    /** Fackel setzen, Truhe füllen und essen, danach geht es am selben Stein mit der Spitzhacke weiter. */
+    private void miningBesideOtherWork() {
+        command("item replace entity @a hotbar.0 with iron_pickaxe");
+        command("give @a torch 4");
+        command("give @a bread 4");
+        command("item replace entity @a inventory.10 with cobblestone 20");
+        command("setblock -1 " + Y + " 0 chest");
+        command("effect give @a hunger 20 200");
+        context.waitFor(mc -> mc.player.getFoodData().getFoodLevel() < 12, 600);
+        command("effect clear @a");
+        run(600, b("inv.slot", "n", 1), b("ctl.wait", "n", 0.2), b("act.keepmine", "on", "on"),
+                b("act.place", "item", "torch", "where", "back"), b("act.eat"),
+                b("inv.open", "where", "right"), b("inv.put", "item", "cobblestone"), b("inv.close"), b("ctl.wait", "n", 1),
+                b("act.keepmine", "on", "off"));
+        check(block(0, Y, -1).equals("torch"), "hinter mir ist " + block(0, Y, -1));
+        check(block(0, Y - 1, -1).equals("grass_block") && block(0, Y - 1, 1).equals("grass_block"), "Boden angebaut");
+        check(block(-1, Y, 0).equals("chest"), "Truhe abgebaut");
+        check(count("bread") == 3 && count("cobblestone") == 0, "Brot " + count("bread") + ", Bruchstein " + count("cobblestone"));
+        check(held().equals("iron_pickaxe"), "in der Hand: " + held());
+        float[] v = context.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()});
+        check(Math.abs(v[0]) < 0.5 && Math.abs(v[1]) < 0.5, "Blick " + v[0] + " / " + v[1]);
+    }
+
+    /** Ein echter Bruchstein-Generator: Lava fließt auf Wasser zu und wird davor zu Bruchstein. */
+    private void exampleGenerator() {
+        int h = Y + 1;
+        command("fill -4 " + Y + " 1 3 " + h + " 2 stone");
+        command("fill -4 " + Y + " 0 -1 " + h + " 0 stone");
+        command("fill 1 " + Y + " 0 3 " + h + " 0 stone");
+        command("setblock -1 " + Y + " 1 air");
+        command("fill -1 " + h + " 1 -1 " + h + " 1 air");
+        command("setblock 0 " + h + " 1 cobblestone");
+        command("setblock -2 " + h + " 1 water");
+        command("setblock 1 " + h + " 1 lava");
+        command("item replace entity @a hotbar.0 with iron_pickaxe[damage=235]");
+        command("item replace entity @a inventory.12 with stone_pickaxe[damage=122]");
+        context.waitTicks(40);
+        check(block(-1, h, 1).equals("water") && block(0, h, 1).equals("cobblestone"), "Generator läuft nicht: " + block(-1, h, 1));
+        context.runOnClient(mc -> BlockMakroClient.engine().start(Examples.ALL.get(5).create(Lang.DE)));
+        context.waitTicks(45);
+        context.takeScreenshot("beispiel_generator");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 2000);
+        String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
+        System.out.println("[BlockMakro-Test] Generator: " + count("cobblestone") + " Bruchstein, übrig Eisen " + left("iron_pickaxe")
+                + ", Stein " + left("stone_pickaxe") + ", Meldung: " + notice);
+        check(notice.equals("Vom Skript gestoppt."), notice);
+        check(left("iron_pickaxe") == 12 && left("stone_pickaxe") == 6, "Spitzhacken falsch geschont");
+        check(count("cobblestone") >= 4, "Bruchstein: " + count("cobblestone"));
+        check(block(0, h, 2).equals("stone"), "Rückwand abgebaut");
+    }
+
     private void exampleStripMine() {
         travel(100.5, Y, 0.5);
         command("fill 97 " + Y + " 1 103 " + (Y + 4) + " 56 stone");
@@ -720,5 +882,23 @@ public final class InGameTest implements FabricClientGameTest {
         String file = context.computeOnClient(mc -> BlockMakroClient.editor().project().name);
         check(java.nio.file.Files.exists(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()
                 .resolve("blockmakro/projekte/" + file + ".json")), "Projekt wurde nicht gespeichert: " + file);
+    }
+
+    /** Hilfe öffnen und dort das Beispiel anklicken, so wie man es als Spieler macht. */
+    private void openExampleFromHelp() {
+        openEditor();
+        context.getInput().pressKey(GLFW.GLFW_KEY_F1);
+        context.waitTicks(3);
+        click(385, 366);
+        context.waitTicks(3);
+        String name = context.computeOnClient(mc -> BlockMakroClient.editor().project().name);
+        check(name.startsWith("Bruchstein-Generator"), "geöffnet ist " + name);
+        category(2);
+        cursor(700, 480);
+        context.takeScreenshot("editor_generator");
+        category(5);
+        cursor(200, 264);
+        context.waitTicks(20);
+        context.takeScreenshot("editor_haltbarkeit");
     }
 }

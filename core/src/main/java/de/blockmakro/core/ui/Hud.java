@@ -2,6 +2,8 @@ package de.blockmakro.core.ui;
 
 import static de.blockmakro.core.Txt.of;
 
+import de.blockmakro.core.act.Wear;
+import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.model.Project;
 import de.blockmakro.core.run.Engine;
 import java.util.List;
@@ -29,6 +31,14 @@ public final class Hud {
             p.text(title, x + 17, y + 5, Theme.WHITE);
             p.text(line, x + 17, y + 15, 0xFFB4C0D8);
             y += 29;
+            if (engine.keepsMining()) {
+                GameApi.Item tool = engine.game.item(engine.game.slot());
+                String s = l.get(tool.maxDamage() <= 0 ? of("Dauerabbau an", "Keep mining on")
+                        : of("Dauerabbau an, Werkzeug {0} %", "Keep mining on, tool {0} %").with(Math.floor(Wear.percent(tool))));
+                p.round(x, y, host.textWidth(s) + 12, 13, BACK);
+                p.text(s, x + 6, y + 3, Theme.WHITE);
+                y += 15;
+            }
             y = values(p, engine, program.vars, false, x, y);
             values(p, engine, program.lists, true, x, y);
         }

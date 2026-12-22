@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -212,8 +213,11 @@ final class Dialogs {
         Host.Catalog which = Labels.catalog(in.kind());
         List<Host.Entry> all = new ArrayList<>();
         in.options().forEach(o -> all.add(new Host.Entry(o.id(), editor.labels.get(o.label()))));
-        (which == Host.Catalog.MOBS ? Ids.MOB_GROUPS : Ids.GROUPS).forEach((id, name) ->
-                all.add(new Host.Entry(id, editor.labels.get(name))));
+        Map<String, Txt> groups = new LinkedHashMap<>(which == Host.Catalog.MOBS ? Ids.MOB_GROUPS : Ids.GROUPS);
+        if (which == Host.Catalog.ITEMS) {
+            groups.putAll(Ids.ITEM_GROUPS);
+        }
+        groups.forEach((id, name) -> all.add(new Host.Entry(id, editor.labels.get(name))));
         all.addAll(editor.host.catalog(which));
         Txt title = switch (which) {
             case ITEMS -> of("Item wählen", "Choose an item");

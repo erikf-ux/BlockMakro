@@ -45,7 +45,11 @@ public final class Examples {
             new Example(Txt.of("Aufpasser", "Guard"),
                     Txt.of("Isst bei Hunger, wehrt Monster ab und warnt bei vollem Inventar. Läuft, bis du stoppst.",
                             "Eats when hungry, fights off monsters and warns about a full inventory. Runs until you stop it."),
-                    Examples::guard));
+                    Examples::guard),
+            new Example(Txt.of("Bruchstein-Generator", "Cobblestone generator"),
+                    Txt.of("Baut dauerhaft den Bruchstein im Fadenkreuz ab und wechselt abgenutzte Spitzhacken. Taste R schaltet um.",
+                            "Keeps mining the cobblestone at your crosshair and swaps worn pickaxes. Press R to toggle."),
+                    Examples::generator));
 
     private Examples() {
     }
@@ -129,6 +133,20 @@ public final class Examples {
                 k.b("act.say", "text", k.t("Dein Inventar ist voll!", "Your inventory is full!")), k.b("act.sound"));
         k.script(30, 310, k.b("event.health", "n", 6),
                 k.b("act.say", "text", k.t("Wenig Leben, das Makro stoppt.", "Low health, the macro stops.")), k.b("ctl.stop"));
+    }
+
+    private static void generator(Kit k) {
+        k.script(30, 30, k.b("event.start"),
+                k.b("inv.good", "item", "#pickaxes", "n", 5),
+                k.b("act.keepmine", "on", "on", "block", "cobblestone"));
+        k.script(30, 150, k.b("event.key", "key", "key.keyboard.r"),
+                k.b("act.keepmine", "on", "toggle", "block", "cobblestone"));
+        k.script(30, 240, k.b("event.worn", "what", "hand", "n", 5),
+                k.in(k.in(k.b("ctl.ifelse", "c", k.b("sen.good", "item", "#pickaxes", "n", 5)), 0,
+                        k.b("inv.good", "item", "#pickaxes", "n", 5)), 1,
+                        k.b("act.say", "text", k.t("Keine gute Spitzhacke mehr, ich höre auf.", "No good pickaxe left, I am stopping.")),
+                        k.b("act.sound"),
+                        k.b("ctl.stop")));
     }
 
     /** Kurzschreibweise zum Zusammensetzen. */

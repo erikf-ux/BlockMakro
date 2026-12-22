@@ -2,9 +2,7 @@ package de.blockmakro.core.act;
 
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Hit;
-import de.blockmakro.core.run.Ctx;
 import de.blockmakro.core.run.MacroError;
-import de.blockmakro.core.run.Task;
 
 /** Blickrichtung, Himmelsrichtungen und Ortsangaben wie "vorne" oder "unter mir". */
 public final class View {
@@ -123,34 +121,6 @@ public final class View {
 
     private static double clamp(double v, int block) {
         return Math.max(block, Math.min(block + 1, v));
-    }
-
-    /**
-     * Führt eine Handlung an einer Ortsangabe aus und schaut danach wieder in die alte Richtung.
-     * Sonst würde "gehe vorwärts" nach "baue den Block links ab" nach links laufen.
-     */
-    public static Task steady(String where, Task task) {
-        if (where.equals("target")) {
-            return task;
-        }
-        return new Task() {
-            private float yaw = Float.NaN;
-            private boolean done;
-
-            @Override
-            public boolean tick(Ctx c) {
-                if (Float.isNaN(yaw)) {
-                    yaw = c.game.yaw();
-                }
-                done = done || task.tick(c);
-                return done && turn(c.game, yaw, c.game.pitch());
-            }
-
-            @Override
-            public void end(Ctx c) {
-                task.end(c);
-            }
-        };
     }
 
     static MacroError tooFar() {

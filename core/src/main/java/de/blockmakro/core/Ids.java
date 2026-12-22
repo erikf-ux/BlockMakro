@@ -1,6 +1,7 @@
 package de.blockmakro.core;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -15,6 +16,8 @@ public final class Ids {
 
     /** Gruppen von Blöcken und Items für die Auswahlliste. */
     public static final Map<String, Txt> GROUPS = new LinkedHashMap<>();
+    /** Gruppen, die es nur bei Items gibt. */
+    public static final Map<String, Txt> ITEM_GROUPS = new LinkedHashMap<>();
     /** Gruppen von Mobs für die Auswahlliste. */
     public static final Map<String, Txt> MOB_GROUPS = new LinkedHashMap<>();
 
@@ -40,6 +43,11 @@ public final class Ids {
         GROUPS.put("#stone", Txt.of("Gestein (egal welches)", "Any stone"));
         GROUPS.put("#dirt", Txt.of("Erde (egal welche)", "Any dirt"));
         GROUPS.put("#crops", Txt.of("Feldfrucht (egal welche)", "Any crop"));
+        ITEM_GROUPS.put("#pickaxes", Txt.of("Spitzhacke (egal welche)", "Any pickaxe"));
+        ITEM_GROUPS.put("#axes", Txt.of("Axt (egal welche)", "Any axe"));
+        ITEM_GROUPS.put("#shovels", Txt.of("Schaufel (egal welche)", "Any shovel"));
+        ITEM_GROUPS.put("#hoes", Txt.of("Hacke (egal welche)", "Any hoe"));
+        ITEM_GROUPS.put("#swords", Txt.of("Schwert (egal welches)", "Any sword"));
         MOB_GROUPS.put("#hostile", Txt.of("Monster", "Monster"));
         MOB_GROUPS.put("#animal", Txt.of("Tier", "Animal"));
         MOB_GROUPS.put("#mob", Txt.of("Mob (egal welcher)", "Any mob"));
@@ -48,6 +56,16 @@ public final class Ids {
     }
 
     private Ids() {
+    }
+
+    /** Name einer Gruppe oder null. */
+    public static Txt group(String id) {
+        for (Map<String, Txt> groups : List.of(GROUPS, ITEM_GROUPS, MOB_GROUPS)) {
+            if (groups.containsKey(id)) {
+                return groups.get(id);
+            }
+        }
+        return null;
     }
 
     /** Muss die Wegsuche diesen Block meiden? */
@@ -83,6 +101,11 @@ public final class Ids {
             case "#stone" -> STONE.contains(id);
             case "#dirt" -> DIRT.contains(id);
             case "#crops" -> CROPS.contains(id);
+            case "#pickaxes" -> id.endsWith("_pickaxe");
+            case "#axes" -> id.endsWith("_axe");
+            case "#shovels" -> id.endsWith("_shovel");
+            case "#hoes" -> id.endsWith("_hoe");
+            case "#swords" -> id.endsWith("_sword");
             default -> false;
         };
     }

@@ -79,6 +79,11 @@ public final class SimGame implements GameApi {
         }
     }
 
+    /** Legt ein abgenutztes Item in einen Platz. */
+    public void worn(int slot, String id, int left, int max) {
+        inv[slot] = new Item(id, 1, max - left, max, false);
+    }
+
     public void give(int slot, String id, int count) {
         inv[slot] = new Item(id, count, 0, id.contains("pickaxe") || id.contains("_axe") ? 250 : 0, id.equals("bread"));
     }
@@ -481,7 +486,16 @@ public final class SimGame implements GameApi {
             world.put(k, "air");
             mined++;
             digging = Long.MIN_VALUE;
+            wear();
             collect(b.id().equals("stone") ? "cobblestone" : b.id());
+        }
+    }
+
+    private void wear() {
+        Item it = inv[selected];
+        if (it.maxDamage() > 0) {
+            inv[selected] = it.damage() + 1 >= it.maxDamage() ? Item.EMPTY
+                    : new Item(it.id(), 1, it.damage() + 1, it.maxDamage(), false);
         }
     }
 

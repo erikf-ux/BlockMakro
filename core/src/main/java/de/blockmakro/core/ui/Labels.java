@@ -92,8 +92,7 @@ final class Labels {
             case BOOL -> "";
             case MENU -> get(in.optionLabel(v));
             case KEY -> host.keyName(v);
-            case ITEM -> v.equals(Ids.ANY) ? get(Txt.of("alles", "everything")) : name(Host.Catalog.ITEMS, v);
-            case BLOCK -> name(Host.Catalog.BLOCKS, v);
+            case ITEM, BLOCK -> v.equals(Ids.ANY) ? get(Txt.of("alles", "everything")) : name(catalog(in.kind()), v);
             case MOB -> name(Host.Catalog.MOBS, v);
             case VAR, LIST, MSG -> v.isEmpty() ? get(Txt.of("wählen", "choose")) : v;
         };
@@ -108,7 +107,7 @@ final class Labels {
     }
 
     String name(Host.Catalog which, String id) {
-        Txt group = (which == Host.Catalog.MOBS ? Ids.MOB_GROUPS : Ids.GROUPS).get(id);
+        Txt group = Ids.group(id);
         if (group != null) {
             return get(group);
         }
@@ -119,8 +118,7 @@ final class Labels {
     /** Gibt es dieses Item in der laufenden Minecraft-Version? */
     boolean known(Kind kind, String id) {
         return switch (kind) {
-            case ITEM, BLOCK, MOB -> id.equals(Ids.ANY) || Ids.GROUPS.containsKey(id) || Ids.MOB_GROUPS.containsKey(id)
-                    || index(catalog(kind)).containsKey(id);
+            case ITEM, BLOCK, MOB -> id.equals(Ids.ANY) || Ids.group(id) != null || index(catalog(kind)).containsKey(id);
             default -> true;
         };
     }

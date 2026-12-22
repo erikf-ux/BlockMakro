@@ -22,10 +22,7 @@ public final class Hands {
         if (pattern.equals(Ids.ANY)) {
             return Txt.of("alles", "everything");
         }
-        Txt group = Ids.GROUPS.get(pattern);
-        if (group == null) {
-            group = Ids.MOB_GROUPS.get(pattern);
-        }
+        Txt group = Ids.group(pattern);
         return group != null ? group : g.name(pattern);
     }
 
@@ -86,6 +83,21 @@ public final class Hands {
         int slot = find(g, it -> Ids.matches(pattern, it.id()));
         if (slot < 0) {
             throw new MacroError(Txt.of("Nicht im Inventar: {0}", "Not in your inventory: {0}").with(label(g, pattern)));
+        }
+        return hold(g, slot);
+    }
+
+    /** Platz mit einem passenden Item, das noch so viel Haltbarkeit hat, oder -1. Die Hand kommt zuerst dran. */
+    public static int findGood(GameApi g, String pattern, double percent) {
+        return find(g, it -> Ids.matches(pattern, it.id()) && Wear.percent(it) >= percent);
+    }
+
+    /** Wie {@link #holdItem}, aber abgenutzte Items bleiben liegen. */
+    public static boolean holdGood(GameApi g, String pattern, double percent) {
+        int slot = findGood(g, pattern, percent);
+        if (slot < 0) {
+            throw new MacroError(Txt.of("Nicht im Inventar: {0} mit mindestens {1} % Haltbarkeit",
+                    "Not in your inventory: {0} with at least {1} % durability").with(label(g, pattern), percent));
         }
         return hold(g, slot);
     }

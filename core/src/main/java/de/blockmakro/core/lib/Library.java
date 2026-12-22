@@ -22,10 +22,12 @@ import de.blockmakro.core.Values;
 import de.blockmakro.core.act.Dig;
 import de.blockmakro.core.act.GoTo;
 import de.blockmakro.core.act.Hands;
+import de.blockmakro.core.act.Steady;
 import de.blockmakro.core.act.Store;
 import de.blockmakro.core.act.Use;
 import de.blockmakro.core.act.View;
 import de.blockmakro.core.act.Walk;
+import de.blockmakro.core.act.Wear;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.BlockInfo;
 import de.blockmakro.core.game.GameApi.Item;
@@ -41,6 +43,7 @@ import de.blockmakro.core.run.Engine;
 import de.blockmakro.core.run.Flow;
 import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Script;
+import de.blockmakro.core.run.Task;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -69,7 +72,11 @@ public final class Library {
             "front_up", "vorne oben", "front top", "front", "vorne", "in front", "front_down", "vorne unten", "front below",
             "up", "über mir", "above me", "down", "unter mir", "below me", "left", "links", "left",
             "right", "rechts", "right", "back", "hinter mir", "behind me", "feet", "an den Füßen", "at my feet");
-    private static final List<Opt> ON = opts("on", "an", "on", "off", "aus", "off");
+    private static final List<Opt> ON = opts("on", "an", "on", "off", "aus", "off", "toggle", "umschalten", "toggle");
+    private static final List<Opt> GEAR = opts("hand", "in der Hand", "in hand",
+            "offhand", "in der zweiten Hand", "in off hand", "head", "des Helms", "of helmet",
+            "chest", "des Harnischs", "of chestplate", "legs", "des Beinschutzes", "of leggings",
+            "feet", "der Stiefel", "of boots", "armor", "der schwächsten Rüstung", "of weakest armor");
 
     static {
         events();
@@ -123,6 +130,11 @@ public final class Library {
                 .in("n", Kind.NUM, "10")
                 .help("20 sind volle zehn Herzen. Gut, um rechtzeitig zu essen oder zu stoppen.",
                         "20 means ten full hearts. Useful for eating or stopping in time.")
+                .hat();
+        def("event.worn", EVENTS, HAT, "wenn Haltbarkeit {what} unter {n} % fällt", "when durability {what} drops below {n} %")
+                .menu("what", GEAR).in("n", Kind.NUM, "10")
+                .help("Startet, kurz bevor Werkzeug oder Rüstung kaputtgeht. Gut, um rechtzeitig zu wechseln oder zu stoppen.",
+                        "Runs shortly before a tool or armor breaks. Useful for swapping or stopping in time.")
                 .hat();
         def("event.full", EVENTS, HAT, "wenn Inventar voll wird", "when inventory gets full")
                 .help("Startet, sobald kein Platz im Inventar mehr frei ist.", "Runs as soon as no inventory slot is free.")
@@ -237,14 +249,14 @@ public final class Library {
                 .menu("on", ON)
                 .help("Schleichend fällst du nicht von Kanten.", "While sneaking you do not fall off edges.")
                 .run(c -> {
-                    c.engine.latch(GameApi.Key.SNEAK, c.menu("on").equals("on"));
+                    c.engine.latch(GameApi.Key.SNEAK, switched(c, c.engine.latched(GameApi.Key.SNEAK)));
                     return Flow.NEXT;
                 });
         def("move.sprint", MOVE, STACK, "sprinten {on}", "sprint {on}")
                 .menu("on", ON)
                 .help("Läuft schneller, braucht aber mehr Hunger.", "Runs faster but makes you hungry sooner.")
                 .run(c -> {
-                    c.engine.latch(GameApi.Key.SPRINT, c.menu("on").equals("on"));
+                    c.engine.latch(GameApi.Key.SPRINT, switched(c, c.engine.latched(GameApi.Key.SPRINT)));
                     return Flow.NEXT;
                 });
         def("move.lookat", MOVE, STACK, "schaue auf x {x} y {y} z {z}", "look at x {x} y {y} z {z}")
@@ -262,14 +274,39 @@ public final class Library {
                 .run(c -> c.task(Walk.turn(c.num("yaw"), c.num("pitch"))));
     }
 
+    /** Neuer Zustand nach "an", "aus" oder "umschalten". */
+    private static boolean switched(Ctx c, boolean now) {
+        return switch (c.menu("on")) {
+            case "off" -> false;
+            case "toggle" -> !now;
+            default -> true;
+        };
+    }
+
     // ---------------------------------------------------------------- Aktionen
+
+    /** Handgriff, nach dem Blick und beim Dauerabbau auch das Werkzeug wieder stimmen. */
+    private static Flow hands(Ctx c, String where, Task task) {
+        boolean mining = c.engine.keepsMining();
+        return c.task(mining || !where.equals("target") ? new Steady(c.game, mining, task) : task);
+    }
 
     private static void actions() {
         def("act.mine", ACTION, STACK, "baue den Block {where} ab", "mine the block {where}").easy()
                 .menu("where", SPOTS, "front")
                 .help("Schaut den Block an, baut ihn ganz ab und schaut wieder geradeaus. Ist dort nichts, geht es gleich weiter.",
                         "Looks at the block, mines it completely and looks ahead again. If there is nothing, it continues at once.")
-                .run(c -> c.task(View.steady(c.menu("where"), new Dig(c.menu("where")))));
+                .run(c -> hands(c, c.menu("where"), new Dig(c.menu("where"))));
+        def("act.keepmine", ACTION, STACK, "Dauerabbau {on} für {block}", "keep mining {on} for {block}").easy()
+                .menu("on", ON).any("block", Kind.BLOCK)
+                .help("Toggle Mine: Hält die linke Maustaste. Was im Fadenkreuz ist, wird abgebaut, während andere Blöcke weiterlaufen. "
+                        + "Bleibt an, bis du es ausschaltest oder das Makro stoppst.",
+                        "Toggle mine: holds the left mouse button. Whatever is at the crosshair gets mined while other blocks keep running. "
+                        + "Stays on until you turn it off or stop the macro.")
+                .run(c -> {
+                    c.engine.keepMining(switched(c, c.engine.keepsMining()) ? c.id("block") : null, c.block);
+                    return Flow.NEXT;
+                });
         def("act.minenear", ACTION, STACK, "baue nächsten Block {block} im Umkreis {n} ab",
                 "mine the nearest block {block} within {n}").easy()
                 .in("block", Kind.BLOCK, "#logs").in("n", Kind.NUM, "16")
@@ -284,17 +321,17 @@ public final class Library {
         def("act.minexyz", ACTION, STACK, "baue den Block bei x {x} y {y} z {z} ab", "mine the block at x {x} y {y} z {z}")
                 .in("x", Kind.NUM, "0").in("y", Kind.NUM, "64").in("z", Kind.NUM, "0")
                 .help("Baut genau diesen Block ab. Er muss in Reichweite sein.", "Mines exactly this block. It must be within reach.")
-                .run(c -> c.task(new Dig(c.integer("x"), c.integer("y"), c.integer("z"))));
+                .run(c -> hands(c, "target", new Dig(c.integer("x"), c.integer("y"), c.integer("z"))));
         def("act.place", ACTION, STACK, "platziere {item} {where}", "place {item} {where}").easy()
                 .in("item", Kind.ITEM, "cobblestone").menu("where", SPOTS, "front")
                 .help("Nimmt das Item in die Hand und setzt es dorthin. Pflanzt auch Samen.",
                         "Takes the item and places it there. Also plants seeds.")
-                .run(c -> c.task(View.steady(c.menu("where"), Use.place(c.id("item"), c.menu("where")))));
+                .run(c -> hands(c, c.menu("where"), Use.place(c.id("item"), c.menu("where"))));
         def("act.use", ACTION, STACK, "klicke rechts auf Block {where}", "right-click the block {where}")
                 .menu("where", SPOTS)
                 .help("Ein Rechtsklick, zum Beispiel für Türen, Hebel oder Knochenmehl.",
                         "One right-click, for example for doors, levers or bone meal.")
-                .run(c -> c.task(View.steady(c.menu("where"), Use.click(c.menu("where")))));
+                .run(c -> hands(c, c.menu("where"), Use.click(c.menu("where"))));
         def("act.hold", ACTION, STACK, "halte Rechtsklick {n} Sekunden", "hold right-click for {n} seconds")
                 .in("n", Kind.NUM, "1")
                 .help("Hält die rechte Maustaste, zum Beispiel um einen Bogen zu spannen.",
@@ -307,11 +344,11 @@ public final class Library {
                 .in("mob", Kind.MOB, "#hostile")
                 .help("Dreht dich zum nächsten passenden Mob und schlägt einmal zu. Spieler werden nie angegriffen.",
                         "Turns to the nearest matching mob and hits once. Players are never attacked.")
-                .run(c -> c.task(Use.mob(c.menu("mob"), 4, true)));
+                .run(c -> hands(c, "target", Use.mob(c.menu("mob"), 4, true)));
         def("act.eat", ACTION, STACK, "iss etwas", "eat something").easy()
                 .help("Sucht Essen im Inventar und isst es. Bei vollem Hungerbalken passiert nichts.",
                         "Finds food in your inventory and eats it. Does nothing when you are full.")
-                .run(c -> c.task(Use.eat()));
+                .run(c -> hands(c, "target", Use.eat()));
         def("act.say", ACTION, STACK, "zeige mir {text}", "show me {text}").easy()
                 .in("text", Kind.TEXT, "Hallo!")
                 .help("Zeigt den Text nur dir selbst im Chat. Gut, um Werte zu prüfen.",
@@ -366,6 +403,18 @@ public final class Library {
                 .help("Nimmt Schwert, Axt oder was sonst am meisten Schaden macht. Fast kaputte Waffen werden geschont.",
                         "Takes the sword, axe or whatever deals the most damage. Weapons about to break are spared.")
                 .run(c -> c.task(x -> Hands.hold(x.game, Hands.bestWeapon(x.game))));
+        def("inv.good", INVENTORY, STACK, "nimm {item} mit mindestens {n} % Haltbarkeit",
+                "hold {item} with at least {n} % durability")
+                .in("item", Kind.ITEM, "#pickaxes").in("n", Kind.NUM, "10")
+                .help("Behält, was du in der Hand hast, wenn es noch gut genug ist. Sonst sucht es das nächste im Inventar. "
+                        + "Gibt es keines mehr, hält das Makro an.",
+                        "Keeps what you hold if it is still good enough. Otherwise finds the next one in your inventory. "
+                        + "If there is none left, the macro stops.")
+                .run(c -> {
+                    String id = c.id("item");
+                    double n = c.num("n");
+                    return c.task(x -> Hands.holdGood(x.game, id, n));
+                });
         def("inv.slot", INVENTORY, STACK, "wähle Platz {n} der Schnellleiste", "select hotbar slot {n}")
                 .in("n", Kind.NUM, "1")
                 .help("Plätze 1 bis 9, wie die Zifferntasten.", "Slots 1 to 9, like the number keys.")
@@ -377,7 +426,7 @@ public final class Library {
                 .menu("where", SPOTS)
                 .help("Öffnet eine Truhe, ein Fass, einen Ofen oder eine Werkbank und wartet, bis das Fenster da ist.",
                         "Opens a chest, barrel, furnace or crafting table and waits for its window.")
-                .run(c -> c.task(Store.open(c.menu("where"))));
+                .run(c -> hands(c, "target", Store.open(c.menu("where"))));
         def("inv.put", INVENTORY, STACK, "lege {item} aus {from} in den Behälter", "put {item} from {from} into the container")
                 .any("item").menu("from", opts("pack", "dem Rucksack", "backpack", "all", "Rucksack und Schnellleiste",
                         "backpack and hotbar"))
@@ -568,12 +617,26 @@ public final class Library {
                     Item it = c.game.item(c.game.slot());
                     return it.empty() ? "" : it.id();
                 });
-        def("sen.tool", SENSE, REPORTER, "Haltbarkeit in der Hand in %", "durability in hand in %")
-                .help("100 ist neu, 0 kurz vor dem Zerbrechen. Unzerstörbares zählt als 100.",
-                        "100 is new, 0 is about to break. Unbreakable items count as 100.")
+        def("sen.worn", SENSE, BOOLEAN, "Haltbarkeit {what} unter {n} %?", "durability {what} below {n} %?").easy()
+                .menu("what", GEAR).in("n", Kind.NUM, "10")
+                .help("Wahr, wenn Werkzeug oder Rüstung bald kaputtgeht. Leere Plätze und Unzerstörbares gelten als neu.",
+                        "True if a tool or armor is about to break. Empty slots and unbreakable items count as new.")
+                .get(c -> Wear.percent(Wear.at(c.game, c.menu("what"))) < c.num("n"));
+        def("sen.good", SENSE, BOOLEAN, "habe ich {item} mit mindestens {n} % Haltbarkeit?",
+                "do I have {item} with at least {n} % durability?")
+                .in("item", Kind.ITEM, "#pickaxes").in("n", Kind.NUM, "10")
+                .help("Sucht im ganzen Inventar. Gut, um zu prüfen, ob noch ein Ersatzwerkzeug da ist.",
+                        "Looks through your whole inventory. Useful to check whether a spare tool is left.")
+                .get(c -> Hands.findGood(c.game, c.id("item"), c.num("n")) >= 0);
+        def("sen.tool", SENSE, REPORTER, "Haltbarkeit {what} {unit}", "durability {what} {unit}")
+                .menu("what", GEAR).menu("unit", opts("percent", "in %", "in %", "points", "in Punkten", "in points"))
+                .help("100 % ist neu, 0 % kurz vor dem Zerbrechen. Punkte sagen, wie oft du es mindestens noch benutzen kannst. "
+                        + "Elytren zählen als Harnisch.",
+                        "100 % is new, 0 % is about to break. Points tell how many uses are left at least. "
+                        + "Elytra count as chestplate.")
                 .get(c -> {
-                    Item it = c.game.item(c.game.slot());
-                    return it.maxDamage() <= 0 ? 100.0 : Math.floor(100.0 * (it.maxDamage() - it.damage()) / it.maxDamage());
+                    Item it = Wear.at(c.game, c.menu("what"));
+                    return c.menu("unit").equals("points") ? Wear.points(it) : Math.floor(Wear.percent(it));
                 });
         def("sen.open", SENSE, BOOLEAN, "ist ein Behälter offen?", "is a container open?")
                 .help("Wahr, solange ein Truhen- oder Werkbankfenster offen ist.", "True while a chest or crafting window is open.")
@@ -954,7 +1017,11 @@ public final class Library {
 
         /** Item-Feld, das auch "alles" anbietet. */
         Builder any(String name) {
-            inputs.add(new InputDef(name, Kind.ITEM, Ids.ANY, opts(Ids.ANY, "alles", "everything")));
+            return any(name, Kind.ITEM);
+        }
+
+        Builder any(String name, Kind kind) {
+            inputs.add(new InputDef(name, kind, Ids.ANY, opts(Ids.ANY, "alles", "everything")));
             return this;
         }
 

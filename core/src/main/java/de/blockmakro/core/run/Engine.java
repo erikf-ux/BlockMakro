@@ -1,9 +1,12 @@
 package de.blockmakro.core.run;
 
+import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.Values;
+import de.blockmakro.core.act.Wear;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.model.Block;
+import de.blockmakro.core.model.Category;
 import de.blockmakro.core.model.InputDef;
 import de.blockmakro.core.model.Proc;
 import de.blockmakro.core.model.Project;
@@ -43,6 +46,13 @@ public final class Engine {
     private final Map<Integer, Long> glow = new HashMap<>();
     private final Set<GameApi.Key> held = EnumSet.noneOf(GameApi.Key.class);
     private final Set<GameApi.Key> latched = EnumSet.noneOf(GameApi.Key.class);
+    /** Dauerabbau: welche Blöcke im Fadenkreuz abgebaut werden, null = aus. */
+    private String mining;
+    /** Der Block, der es eingeschaltet hat. Er leuchtet so lange. */
+    private int miningBy;
+    /** Baut gerade der Dauerabbau und nicht ein Block wie "baue ab"? */
+    private boolean digging;
+    private long minedAt;
     private Project program = new Project("");
     private State state = State.IDLE;
     private Notice notice;
@@ -120,6 +130,7 @@ public final class Engine {
         glow.clear();
         notice = null;
         now = 0;
+        minedAt = 0;
         timerStart = 0;
         state = State.RUNNING;
     }
@@ -166,6 +177,7 @@ public final class Engine {
         scripts.clear();
         releaseAll();
         latched.clear();
+        mining = null;
         stepping = false;
         listening = false;
         state = State.IDLE;
@@ -190,6 +202,7 @@ public final class Engine {
         }
         game.holdUse(false);
         game.stopMining();
+        digging = false;
     }
 
     private void fail(Block block, Txt text) {
@@ -227,7 +240,10 @@ public final class Engine {
         for (GameApi.Key k : GameApi.Key.values()) {
             game.key(k, held.contains(k) || latched.contains(k));
         }
-        if (scripts.isEmpty() && !listening) {
+        if (mining != null) {
+            keepDigging();
+        }
+        if (scripts.isEmpty() && !listening && mining == null) {
             halt();
             notice = new Notice(Txt.of("Fertig.", "Done."), false, 0);
         } else if (stepping && !scripts.isEmpty() && scripts.stream().allMatch(s -> s.stepped && s.task == null)) {
@@ -439,6 +455,7 @@ public final class Engine {
                 boolean fire = switch (hat.def.op) {
                     case "event.key" -> rises(hat, game.keyDown(c.menu("key")));
                     case "event.health" -> rises(hat, game.stat("health") < c.num("n"));
+                    case "event.worn" -> rises(hat, Wear.percent(Wear.at(game, c.menu("what"))) < c.num("n"));
                     case "event.full" -> rises(hat, freeSlots() == 0);
                     case "event.when" -> rises(hat, c.bool("c"));
                     case "event.timer" -> {
@@ -531,6 +548,70 @@ public final class Engine {
         } else {
             latched.remove(key);
         }
+    }
+
+    public boolean latched(GameApi.Key key) {
+        return latched.contains(key);
+    }
+
+    /** Hält einen Tick lang die linke Maustaste, auch wenn mehrere Skripte es zugleich wollen nur einmal. */
+    public void mine() {
+        if (minedAt != now) {
+            minedAt = now;
+            game.mine();
+        }
+    }
+
+    /**
+     * Schaltet den Dauerabbau: Alles Passende im Fadenkreuz wird abgebaut, bis es wieder aus ist.
+     *
+     * @param only Kennung, Gruppe oder * für alles, null schaltet aus
+     */
+    public void keepMining(String only, Block by) {
+        mining = only;
+        miningBy = by.id;
+        if (only == null && digging) {
+            digging = false;
+            game.stopMining();
+        }
+    }
+
+    public boolean keepsMining() {
+        return mining != null;
+    }
+
+    private void keepDigging() {
+        glow.put(miningBy, now);
+        if (minedAt == now) {
+            digging = false; // ein Block baut gerade selbst ab
+        } else if (!handsBusy() && !game.using() && game.containerSize() < 0 && fits(game.target())) {
+            digging = true;
+            mine();
+        } else if (digging) {
+            digging = false;
+            game.stopMining();
+        }
+    }
+
+    /** Braucht gerade ein Block die Hände, zum Beispiel zum Platzieren oder Essen? */
+    private boolean handsBusy() {
+        for (Script s : scripts) {
+            if (s.task != null) {
+                Category cat = s.taskCtx.block.def.cat;
+                if (cat == Category.ACTION || cat == Category.INVENTORY) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean fits(GameApi.Hit hit) {
+        if (hit == null || !hit.isBlock()) {
+            return false;
+        }
+        GameApi.BlockInfo b = game.block(hit.x(), hit.y(), hit.z());
+        return Ids.matches(mining, b.id()) && (b.hardness() >= 0 || game.creative());
     }
 
     public Object var(String name) {

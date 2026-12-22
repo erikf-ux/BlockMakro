@@ -73,7 +73,7 @@ public final class Dig implements Task {
         Hit hit = g.target();
         if (hit != null && hit.at(pos[0], pos[1], pos[2])) {
             idle = 0;
-            g.mine();
+            c.engine.mine();
             return !g.block(pos[0], pos[1], pos[2]).id().equals(id);
         }
         if (aim == null || idle % 10 == 9) {
