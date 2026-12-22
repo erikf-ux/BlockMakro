@@ -32,6 +32,7 @@ public final class InGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext testContext) {
         context = testContext;
+        german();
         try (TestSingleplayerContext w = context.worldBuilder().create()) {
             world = w;
             w.getClientWorld().waitForChunksRender();
@@ -49,11 +50,32 @@ public final class InGameTest implements FabricClientGameTest {
             test("monster", this::fighting);
             test("ereignisse", this::events);
             test("notaus", this::emergencyStop);
+            test("notaus_truhe", this::emergencyStopWithChest);
+            test("umschalten", this::toggledSneaking);
+            test("tod", this::death);
+            test("beispiel_stripmine", this::exampleStripMine);
+            test("beispiel_treppe", this::exampleStairs);
+            // Erst jetzt groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
+            context.getInput().resizeWindow(1920, 1080);
+            context.waitTicks(5);
             test("editor", this::editor);
+            test("maus", this::buildWithMouse);
+            test("offener_editor", this::runWithOpenEditor);
         }
         if (!failures.isEmpty()) {
             throw new AssertionError(String.join("\n", failures));
         }
+    }
+
+    /** Stellt das Spiel auf Deutsch, bevor die Mod das erste Mal benutzt wird. */
+    private void german() {
+        context.runOnClient(mc -> {
+            mc.options.languageCode = "de_de";
+            mc.getLanguageManager().setSelected("de_de");
+            mc.reloadResourcePacks();
+        });
+        context.waitTicks(5);
+        context.waitFor(mc -> mc.getOverlay() == null, 2400);
     }
 
     private void test(String name, Runnable body) {
@@ -351,25 +373,211 @@ public final class InGameTest implements FabricClientGameTest {
         check(context.computeOnClient(mc -> mc.player.getZ()) - z < 0.4, "Figur läuft weiter");
     }
 
-    private void editor() {
-        context.runOnClient(mc -> {
-            BlockMakroClient.editor().settings.lang = Lang.DE;
-            BlockMakroClient.editor().settings.lesson = -1;
-        });
-        // Erst hier groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
-        context.getInput().resizeWindow(1920, 1080);
+    private void emergencyStopWithChest() {
+        command("setblock 0 " + Y + " 2 chest");
         context.waitTicks(5);
+        project.scripts.clear();
+        Block hat = b("event.start");
+        hat.setNext(chain(b("move.lookat", "x", 0, "y", Y, "z", 2), b("inv.open", "where", "target"), b("ctl.wait", "n", 60)));
+        project.scripts.add(hat);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+        context.waitFor(mc -> mc.screen != null, 100);
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_H, 3);
+        context.waitTicks(3);
+        check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE), "läuft trotz Not-Aus weiter");
+    }
+
+    /** Viele spielen mit "Schleichen: umschalten". Dann darf die Taste nicht hängen bleiben. */
+    private void toggledSneaking() {
+        context.runOnClient(mc -> mc.options.toggleCrouch().set(true));
+        try {
+            run(300, b("move.sneak", "on", "on"), b("ctl.wait", "n", 0.5), b("move.walk", "n", 3), b("move.sneak", "on", "off"),
+                    b("ctl.wait", "n", 0.5));
+            context.waitTicks(3);
+            check(context.computeOnClient(mc -> !mc.options.keyShift.isDown() && !mc.player.isShiftKeyDown()), "schleicht weiter");
+            at(0.5, Y, 3.5);
+        } finally {
+            context.runOnClient(mc -> mc.options.toggleCrouch().set(false));
+        }
+    }
+
+    private void death() {
+        project.scripts.clear();
+        Block hat = b("event.start");
+        hat.setNext(chain(b("move.keep", "dir", "forward"), b("ctl.wait", "n", 60)));
+        project.scripts.add(hat);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+        context.waitTicks(10);
+        command("kill @a");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 60);
+        check(context.computeOnClient(mc -> !mc.options.keyUp.isDown()), "Lauftaste hängt nach dem Tod");
+        context.waitTicks(25);
+        context.runOnClient(mc -> mc.player.respawn());
+        context.waitFor(mc -> mc.player.isAlive(), 100);
+        context.waitTicks(5);
+    }
+
+    private void exampleStripMine() {
+        command("fill 97 " + Y + " 0 103 " + (Y + 6) + " 56 air");
+        command("fill 97 " + Y + " 1 103 " + (Y + 4) + " 56 stone");
+        command("tp @a 100.5 " + Y + " 0.5 0 0");
+        command("give @a iron_pickaxe");
+        command("give @a torch 32");
+        context.waitTicks(20);
+        world.getClientWorld().waitForChunksDownload();
+        play(Examples.ALL.get(0).create(Lang.DE), 12000);
+        at(100.5, Y, 50.5);
+        check(block(100, Y + 1, 50).equals("air") && block(100, Y, 51).equals("stone"), "Gang endet falsch");
+        check(count("torch") == 26, "Fackeln übrig: " + count("torch"));
+        context.runOnClient(mc -> mc.player.setYRot(180));
+        context.waitTicks(3);
+        context.takeScreenshot("beispiel_stripmine");
+    }
+
+    private void exampleStairs() {
+        command("fill 147 " + Y + " -3 153 " + (Y + 25) + " 30 stone");
+        command("tp @a 150.5 " + (Y + 26) + " 0.5 0 0");
+        command("give @a iron_pickaxe");
+        context.waitTicks(20);
+        world.getClientWorld().waitForChunksDownload();
+        play(Examples.ALL.get(3).create(Lang.DE), 12000);
+        at(150.5, Y + 6, 20.5);
+    }
+
+    // ---------------------------------------------------------------- Editor mit echter Maus
+
+    /** Ein Editorpixel sind bei Full HD zwei Bildschirmpixel. */
+    private void cursor(double x, double y) {
+        context.getInput().setCursorPos(x * 2, y * 2);
+        context.waitTick();
+    }
+
+    private void click(double x, double y) {
+        cursor(x, y);
+        context.getInput().pressMouse(0);
+        context.waitTicks(2);
+    }
+
+    private void drag(double x0, double y0, double x1, double y1) {
+        cursor(x0, y0);
+        context.getInput().holdMouse(0);
+        context.waitTick();
+        for (int i = 1; i <= 4; i++) {
+            cursor(x0 + (x1 - x0) * i / 4, y0 + (y1 - y0) * i / 4);
+        }
+        context.getInput().releaseMouse(0);
+        context.waitTicks(2);
+    }
+
+    /** Öffnet eine Kategorie der Palette, gezählt ab 0. */
+    private void category(int index) {
+        click(40, 39 + index * 22);
+    }
+
+    private void openEditor() {
         context.getInput().pressKey(GLFW.GLFW_KEY_K);
         context.waitFor(mc -> mc.screen instanceof EditorScreen, 40);
-        context.waitTicks(5);
+        context.waitTicks(3);
+    }
+
+    private String projectText() {
+        return context.computeOnClient(mc -> {
+            StringBuilder out = new StringBuilder();
+            BlockMakroClient.editor().project().forEach(x -> out.append(x.def.op).append(x.lit).append(' '));
+            return out.toString();
+        });
+    }
+
+    private void editor() {
+        context.runOnClient(mc -> BlockMakroClient.editor().settings.lesson = -1);
+        check(context.computeOnClient(mc -> BlockMakroClient.editor().settings.lang == Lang.DE), "nicht auf Deutsch");
+        openEditor();
         context.takeScreenshot("editor_leer");
         context.getInput().pressKey(GLFW.GLFW_KEY_F1);
-        context.waitTicks(5);
+        context.waitTicks(3);
         context.takeScreenshot("editor_hilfe");
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitTicks(2);
         context.getInput().pressKey(GLFW.GLFW_KEY_K);
         context.waitTicks(5);
         check(context.computeOnClient(mc -> mc.screen == null), "K schließt den Editor nicht");
+    }
+
+    private void buildWithMouse() {
+        command("setblock 0 " + Y + " 8 dirt");
+        openEditor();
+        category(0);
+        drag(109, 72, 409, 112);     // wenn Makro startet
+        category(1);
+        drag(109, 66, 413, 135);     // gehe vorwärts darunter
+        category(4);
+        drag(112, 200, 416, 151);    // solange darunter
+        category(5);
+        drag(115, 89, 467, 154);     // ist Block vorne frei in die Bedingung
+        category(1);
+        drag(109, 66, 421, 179);     // gehe vorwärts in die Schleife
+        category(2);
+        drag(109, 66, 413, 210);     // baue ab unter die Schleife
+        String built = projectText();
+        check(built.startsWith("event.start{} move.walk{dir=forward, n=1} ctl.while{c=} sen.free{where=front} move.walk{dir=forward, n=1} act.mine"),
+                "zusammengebaut: " + built);
+
+        // Zahl im ersten Laufblock ändern
+        click(518, 132);
+        context.getInput().holdControl();
+        context.getInput().pressKey(GLFW.GLFW_KEY_A);
+        context.getInput().releaseControl();
+        context.getInput().typeChars("2");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(2);
+        check(projectText().contains("move.walk{dir=forward, n=2} ctl.while"), "Zahl nicht geändert: " + projectText());
+        cursor(700, 400);
+        context.takeScreenshot("editor_gebaut");
+
+        // Item-Auswahl ansehen
+        category(5);
+        drag(115, 64, 415, 300);     // ist Block vorne Stein frei ablegen
+        click(520, 300);
+        context.waitTicks(3);
+        context.takeScreenshot("editor_auswahl");
+        check(context.computeOnClient(mc -> BlockMakroClient.editor().typing()), "Auswahl ist nicht offen");
+        context.getInput().typeChars("eichenst");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(2);
+        check(projectText().contains("block=oak_log"), "Eichenstamm nicht gewählt: " + projectText());
+
+        click(117, 12);              // Start
+        check(context.computeOnClient(mc -> mc.screen == null), "Editor bleibt beim Start offen");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 600);
+        at(0.5, Y, 7.5);
+        check(block(0, Y, 8).equals("air"), "Erdblock steht noch");
+    }
+
+    /** Laufen und Abbauen müssen auch gehen, während man dem Makro im Editor zusieht. */
+    private void runWithOpenEditor() {
+        command("fill -1 " + Y + " 5 1 " + (Y + 2) + " 9 stone");
+        command("give @a iron_pickaxe");
+        context.waitTicks(5);
+        context.runOnClient(mc -> BlockMakroClient.editor().settings.closeOnStart = false);
+        try {
+            openEditor();
+            click(117, 12);
+            context.waitTicks(20);
+            check(context.computeOnClient(mc -> mc.screen instanceof EditorScreen), "Editor ist zu");
+            check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING), "läuft nicht");
+            cursor(700, 400);
+            context.takeScreenshot("editor_laeuft");
+            context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 600);
+            at(0.5, Y, 4.5);
+            check(block(0, Y, 5).equals("air"), "bei offenem Editor nicht abgebaut");
+        } finally {
+            context.runOnClient(mc -> {
+                BlockMakroClient.editor().settings.closeOnStart = true;
+                mc.setScreen(null);
+            });
+        }
+        String file = context.computeOnClient(mc -> BlockMakroClient.editor().project().name);
+        check(java.nio.file.Files.exists(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()
+                .resolve("blockmakro/projekte/" + file + ".json")), "Projekt wurde nicht gespeichert: " + file);
     }
 }

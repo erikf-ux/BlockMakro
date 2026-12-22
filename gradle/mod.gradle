@@ -1,5 +1,5 @@
 // Gemeinsame Einstellungen für alle Minecraft-Versionen.
-version = "${mod_version}+${project.name}"
+version = "${mod_version}-mc${project.name}"
 
 base {
     archivesName = 'blockmakro'

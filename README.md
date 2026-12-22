@@ -6,7 +6,7 @@ Makros für Minecraft aus bunten Blöcken bauen, so wie in Scratch: laufen, abba
 
 1. [Fabric Loader](https://fabricmc.net/use/installer/) für Minecraft **1.21.11** installieren.
 2. [Fabric API](https://modrinth.com/mod/fabric-api) für 1.21.11 herunterladen.
-3. Die Fabric API und `blockmakro-1.0.0+1.21.11.jar` in den Ordner `mods` legen.
+3. Die Fabric API und `blockmakro-1.0.0-mc1.21.11.jar` in den Ordner `mods` legen.
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
    - Linux: `~/.minecraft/mods`
