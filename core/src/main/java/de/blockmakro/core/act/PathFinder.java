@@ -332,7 +332,11 @@ public final class PathFinder {
             @Override
             public boolean reached(PathFinder f, Node n) {
                 for (int[] t : targets) {
-                    if (distance(t, n.x + 0.5, n.feet + EYE, n.z + 0.5) <= reach && f.sees(n, t[0], t[1], t[2])) {
+                    // Genau darüber zählt die Unterseite. So geht auch die Spitze einer hohen Birke.
+                    double up = t[1] - n.feet - EYE;
+                    boolean above = t[0] == n.x && t[2] == n.z && up > 0;
+                    double far = above ? up - 0.2 : distance(t, n.x + 0.5, n.feet + EYE, n.z + 0.5);
+                    if (far <= reach && f.sees(n, t[0], t[1], t[2])) {
                         return true;
                     }
                 }

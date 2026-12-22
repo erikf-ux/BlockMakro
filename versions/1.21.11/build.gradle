@@ -26,6 +26,7 @@ fabricApi {
 
 // Der Spieltest startet das echte Minecraft mit der fertigen .jar und spielt die Makros durch:
 // ./gradlew :1.21.11:spieltest
+// Nur einzelne Tests: ./gradlew :1.21.11:spieltest -Pnur=baum,maus
 def gametestJar = tasks.register('gametestJar', Jar) {
     from sourceSets.gametest.output
     archiveClassifier = 'spieltest-dev'
@@ -42,7 +43,8 @@ def remapGametestJar = tasks.register('remapGametestJar', net.fabricmc.loom.task
 
 tasks.register('spieltest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
     mods.from remapGametestJar
-    jvmArgs.addAll '-Dfabric.client.gametest', '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
+    jvmArgs.addAll '-Dfabric.client.gametest', '-Dfabric.client.gametest.disableNetworkSynchronizer=true',
+            "-Dblockmakro.nur=${providers.gradleProperty('nur').getOrElse('')}".toString()
     runDir = layout.buildDirectory.dir('spieltest/lauf')
     // Dieselbe Java-Version, die auch der Minecraft-Launcher für dieses Spiel benutzt.
     javaLauncher = javaToolchains.launcherFor {

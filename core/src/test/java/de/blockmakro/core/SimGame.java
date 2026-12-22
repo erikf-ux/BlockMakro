@@ -584,6 +584,12 @@ public final class SimGame implements GameApi {
     }
 
     @Override
+    public double weaponDamage(int slot) {
+        String id = inv[slot].id();
+        return id.endsWith("_sword") ? 10 : id.endsWith("_axe") ? 9 : 2;
+    }
+
+    @Override
     public int containerSize() {
         return chestOpen ? 27 : -1;
     }

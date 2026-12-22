@@ -121,7 +121,8 @@ public final class Examples {
     private static void guard(Kit k) {
         k.script(30, 30, k.b("event.start"),
                 k.in(k.b("ctl.forever"),
-                        k.in(k.b("ctl.if", "c", k.b("sen.mob", "mob", "#hostile", "n", 4)), k.b("act.hitmob", "mob", "#hostile")),
+                        k.in(k.b("ctl.if", "c", k.b("sen.mob", "mob", "#hostile", "n", 4)),
+                                k.b("inv.weapon"), k.b("act.hitmob", "mob", "#hostile")),
                         k.in(k.b("ctl.if", "c", k.b("op.lt", "a", k.b("sen.stat", "what", "food"), "b", 14)), k.b("act.eat"))));
         k.script(30, 230, k.b("event.full"),
                 k.b("act.say", "text", k.t("Dein Inventar ist voll!", "Your inventory is full!")), k.b("act.sound"));

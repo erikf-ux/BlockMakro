@@ -426,4 +426,76 @@ public class ActionTest {
         assertEquals(false, k.engine.var("lava"));
         assertEquals(true, k.engine.var("tief"));
     }
+
+    @Test
+    public void bestWeaponSparesWornOnes() {
+        Kit k = new Kit();
+        SimGame g = k.game;
+        g.give(0, "bread", 3);
+        g.inv[4] = new Item("diamond_sword", 1, 1560, 1561, false);
+        g.give(12, "iron_axe", 1);
+        k.start(k.b("inv.weapon")).run(20);
+        assertNull(k.error());
+        assertEquals("iron_axe", g.item(g.slot()).id());
+        g.inv[4] = new Item("diamond_sword", 1, 10, 1561, false);
+        k.project.scripts.clear();
+        k.start(k.b("inv.weapon")).run(20);
+        assertEquals("diamond_sword", g.item(g.slot()).id());
+    }
+
+    @Test
+    public void itemsUpInTheLeavesAreSkipped() {
+        Kit k = new Kit();
+        SimGame g = k.game;
+        g.fill(-1, 67, 1, 1, 67, 3, "oak_leaves");
+        g.mobs.add(new Mob("oak_log", Mob.Type.ITEM, 0.5, 68, 2.5, 0.25, 0, "oben"));
+        g.mobs.add(new Mob("oak_log", Mob.Type.ITEM, 6.5, 64, 0.5, 0.25, 0, "unten"));
+        k.start(k.b("move.tomob", "mob", "#item", "n", 9)).run(400);
+        assertNull(k.error());
+        assertTrue("steht bei " + g.x() + " " + g.z(), Math.hypot(g.x() - 6.5, g.z() - 0.5) < 0.8);
+        g.mobs.removeIf(m -> m.handle().equals("unten"));
+        k.project.scripts.clear();
+        k.start(k.b("move.tomob", "mob", "#item", "n", 9)).run(400);
+        assertNull(k.error());
+    }
+
+    @Test
+    public void animalsBehindFencesAreSkipped() {
+        Kit k = new Kit();
+        SimGame g = k.game;
+        g.fill(1, 64, -2, 5, 65, 2, "stone");
+        g.set(3, 64, 0, "air");
+        g.set(3, 65, 0, "air");
+        g.mobs.add(new Mob("cow", Mob.Type.ANIMAL, 3.5, 64, 0.5, 1.4, 0, "drin"));
+        g.mobs.add(new Mob("cow", Mob.Type.ANIMAL, -7.5, 64, 0.5, 1.4, 0, "frei"));
+        k.start(k.b("move.tomob", "mob", "cow", "n", 12)).run(600);
+        assertNull(k.error());
+        assertTrue("steht bei " + g.x(), g.x() < -5);
+        g.mobs.removeIf(m -> m.handle().equals("frei"));
+        k.project.scripts.clear();
+        k.start(k.b("move.tomob", "mob", "cow", "n", 12)).run(900);
+        assertEquals("Ich finde keinen Weg dorthin.", k.error());
+    }
+
+    @Test
+    public void tallBirchIsFelledToTheTop() {
+        Kit k = new Kit();
+        SimGame g = k.game;
+        g.fill(3, 68, 3, 7, 69, 7, "oak_leaves");
+        g.fill(4, 70, 4, 6, 71, 6, "oak_leaves");
+        g.fill(5, 64, 5, 5, 70, 5, "birch_log");
+        g.give(0, "iron_axe", 1);
+        k.start(k.in(k.b("ctl.while", "c", k.b("sen.near", "block", "#logs", "n", 12)),
+                k.b("act.minenear", "block", "#logs", "n", 12))).run(6000);
+        assertNull(k.error());
+        assertEquals(7, de.blockmakro.core.act.Hands.count(g, "birch_log"));
+    }
+
+    @Test
+    public void logsHighInTheAirAreReportedAsOutOfReach() {
+        Kit k = new Kit();
+        k.game.fill(4, 74, 4, 4, 75, 4, "oak_log");
+        k.start(k.b("act.minenear", "block", "#logs", "n", 12)).run(400);
+        assertEquals("In der Nähe, aber nicht erreichbar: Stamm (egal welcher)", k.error());
+    }
 }

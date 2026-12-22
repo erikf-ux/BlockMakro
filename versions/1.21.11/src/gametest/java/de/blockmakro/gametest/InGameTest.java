@@ -14,6 +14,7 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import org.lwjgl.glfw.GLFW;
@@ -23,6 +24,9 @@ import org.lwjgl.glfw.GLFW;
 public final class InGameTest implements FabricClientGameTest {
     /** Höhe der Füße in der flachen Testwelt. */
     private static final int Y = -60;
+    /** Mit -Pnur=baum,maus laufen nur diese Tests, mehrfach genannte auch mehrfach. */
+    private static final List<String> ONLY = java.util.Arrays.stream(System.getProperty("blockmakro.nur", "").split(","))
+            .map(String::trim).filter(s -> !s.isEmpty()).toList();
 
     private ClientGameTestContext context;
     private TestSingleplayerContext world;
@@ -81,6 +85,13 @@ public final class InGameTest implements FabricClientGameTest {
     }
 
     private void test(String name, Runnable body) {
+        long times = ONLY.isEmpty() ? 1 : ONLY.stream().filter(name::equals).count();
+        for (int i = 0; i < times; i++) {
+            once(name, body);
+        }
+    }
+
+    private void once(String name, Runnable body) {
         try {
             reset();
             body.run();
@@ -490,6 +501,8 @@ public final class InGameTest implements FabricClientGameTest {
             context.waitFor(mc -> clear(), 600);
         }
         check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING), "Aufpasser läuft nicht mehr");
+        String hand = context.computeOnClient(mc -> BlockMakroClient.game().item(BlockMakroClient.game().slot()).id());
+        check(hand.equals("diamond_sword"), "kämpft mit " + hand);
     }
 
     /** Wahr, wenn kein Wüstenzombie mehr in der Nähe ist. */
@@ -541,10 +554,10 @@ public final class InGameTest implements FabricClientGameTest {
         });
     }
 
+    /** Taste mit Strg, so wie sie von einer echten Tastatur kommt. Die Testhilfe lässt die Strg-Markierung weg. */
     private void control(int key) {
-        context.getInput().holdControl();
-        context.getInput().pressKey(key);
-        context.getInput().releaseControl();
+        context.runOnClient(mc -> mc.screen.keyPressed(
+                new KeyEvent(key, GLFW.glfwGetKeyScancode(key), GLFW.GLFW_MOD_CONTROL)));
         context.waitTicks(2);
     }
 
@@ -588,9 +601,7 @@ public final class InGameTest implements FabricClientGameTest {
 
         // Zahl im ersten Laufblock ändern
         click(518, 132);
-        context.getInput().holdControl();
-        context.getInput().pressKey(GLFW.GLFW_KEY_A);
-        context.getInput().releaseControl();
+        control(GLFW.GLFW_KEY_A);
         context.getInput().typeChars("2");
         context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
         context.waitTicks(2);

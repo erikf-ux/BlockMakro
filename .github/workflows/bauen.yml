@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, entwicklung]
   workflow_dispatch:
+    inputs:
+      nur:
+        description: 'Nur diese Spieltests, mit Komma getrennt (leer = alle)'
+        default: ''
 
 permissions:
   contents: read
@@ -54,7 +58,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
       - name: Makros im Spiel durchspielen
-        run: ./gradlew :1.21.11:spieltest --stacktrace --console=plain
+        env:
+          NUR: ${{ inputs.nur }}
+        run: ./gradlew spieltest "-Pnur=$NUR" --stacktrace --console=plain
       - name: Bilder und Protokoll ablegen
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

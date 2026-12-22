@@ -6,6 +6,7 @@ import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Item;
 import de.blockmakro.core.run.MacroError;
 import java.util.Set;
+import java.util.function.IntToDoubleFunction;
 import java.util.function.Predicate;
 
 /** Suchen, Zählen und Bereitlegen von Items. */
@@ -95,25 +96,31 @@ public final class Hands {
         return slot >= 0 ? slot : find(g, Item::food);
     }
 
-    /** Platz mit dem schnellsten Werkzeug für einen Block. Fast kaputtes Werkzeug wird geschont. */
+    /** Platz mit dem schnellsten Werkzeug für einen Block. */
     public static int bestTool(GameApi g, int[] p) {
+        return best(g, slot -> g.toolSpeed(slot, p[0], p[1], p[2]));
+    }
+
+    /** Platz mit der stärksten Waffe. */
+    public static int bestWeapon(GameApi g) {
+        return best(g, g::weaponDamage);
+    }
+
+    /** Platz mit dem höchsten Wert. Im Zweifel bleibt das Item in der Hand, fast Kaputtes wird geschont. */
+    private static int best(GameApi g, IntToDoubleFunction value) {
         int best = g.slot();
-        double top = score(g, best, p);
+        double top = worn(g.item(best)) ? 0 : value.applyAsDouble(best);
         for (int i = 0; i < 36; i++) {
-            double s = score(g, i, p);
-            if (s > top + 1e-6) {
-                top = s;
+            double v = worn(g.item(i)) ? 0 : value.applyAsDouble(i);
+            if (v > top + 1e-6) {
+                top = v;
                 best = i;
             }
         }
         return best;
     }
 
-    private static double score(GameApi g, int slot, int[] p) {
-        Item it = g.item(slot);
-        if (it.maxDamage() > 0 && it.maxDamage() - it.damage() <= 2) {
-            return 0;
-        }
-        return g.toolSpeed(slot, p[0], p[1], p[2]);
+    private static boolean worn(Item it) {
+        return it.maxDamage() > 0 && it.maxDamage() - it.damage() <= 2;
     }
 }

@@ -249,12 +249,18 @@ public class ProjectTest {
         Kit k = play(4, g -> {
             g.food = 6;
             g.give(3, "bread", 5);
+            g.give(20, "iron_sword", 1);
             g.mobs.add(new de.blockmakro.core.game.GameApi.Mob("zombie", de.blockmakro.core.game.GameApi.Mob.Type.HOSTILE,
                     2.0, 64, 0.5, 1.95, 0, "z"));
         }, 400);
         assertNull(k.error());
         assertTrue(k.game.mobs.isEmpty());
         assertTrue(k.game.food >= 14);
+        k.game.mobs.add(new de.blockmakro.core.game.GameApi.Mob("zombie", de.blockmakro.core.game.GameApi.Mob.Type.HOSTILE,
+                2.0, 64, 0.5, 1.95, 0, "y"));
+        k.more(60);
+        assertTrue(k.game.mobs.isEmpty());
+        assertEquals("iron_sword", k.game.item(k.game.slot()).id());
         k.game.health = 3;
         k.more(5);
         assertEquals("Vom Skript gestoppt.", k.engine.notice().text().de());

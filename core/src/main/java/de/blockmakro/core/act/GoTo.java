@@ -12,14 +12,26 @@ import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Task;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Läuft mit Wegsuche zu einem Ziel und weicht dabei Hindernissen aus. */
 public final class GoTo implements Task {
     private static final int NODES_PER_TICK = 900;
     private static final int MAX_NODES = 40000;
+    /** So viele Blöcke kommen höchstens als Ziel infrage, die nächsten zuerst. */
+    private static final int MAX_TARGETS = 150;
+
+    /** Es gibt keinen Weg zum Ziel. */
+    private static final class NoWay extends MacroError {
+        NoWay(String de, String en) {
+            super(de, en);
+        }
+    }
 
     private final PathFinder.Goal goal;
+    private final int maxNodes;
     /** Am Ende genau in die Blockmitte stellen? */
     private final boolean exact;
     private PathFinder finder;
@@ -31,13 +43,14 @@ public final class GoTo implements Task {
     private double best = Double.MAX_VALUE;
     private Walk.Straight end;
 
-    private GoTo(PathFinder.Goal goal, boolean exact) {
+    private GoTo(PathFinder.Goal goal, boolean exact, int maxNodes) {
         this.goal = goal;
         this.exact = exact;
+        this.maxNodes = maxNodes;
     }
 
     public static Task position(int x, int y, int z) {
-        return new GoTo(PathFinder.exactly(x, y, z), true);
+        return new GoTo(PathFinder.exactly(x, y, z), true, MAX_NODES);
     }
 
     @Override
@@ -72,9 +85,9 @@ public final class GoTo implements Task {
                 return false; // erst landen
             }
             if (++plans > 12) {
-                throw new MacroError("Ich komme auf diesem Weg nicht weiter.", "I am stuck on this path.");
+                throw new NoWay("Ich komme auf diesem Weg nicht weiter.", "I am stuck on this path.");
             }
-            finder = new PathFinder(g, goal, MAX_NODES);
+            finder = new PathFinder(g, goal, maxNodes);
         }
         if (g.inWater()) {
             e.hold(Key.JUMP); // beim Nachdenken nicht untergehen
@@ -85,7 +98,7 @@ public final class GoTo implements Task {
         path = finder.path();
         partial = !finder.complete();
         if (path == null) {
-            throw new MacroError("Ich finde keinen Weg dorthin.", "I cannot find a way there.");
+            throw new NoWay("Ich finde keinen Weg dorthin.", "I cannot find a way there.");
         }
         at = 1;
         stuck = 0;
@@ -218,11 +231,16 @@ public final class GoTo implements Task {
                     if (reachable(g) != null) {
                         arrived = true;
                     }
-                    List<int[]> nearest = search.found.subList(0, Math.min(40, search.found.size()));
-                    walk = new GoTo(PathFinder.reach(nearest, Math.min(4.2, g.reach() - 0.3)), false);
+                    List<int[]> nearest = search.found.subList(0, Math.min(MAX_TARGETS, search.found.size()));
+                    walk = new GoTo(PathFinder.reach(nearest, Math.min(4.2, g.reach() - 0.3)), false, MAX_NODES);
                 }
-                if (!arrived && !walk.tick(c)) {
-                    return false;
+                try {
+                    if (!arrived && !walk.tick(c)) {
+                        return false;
+                    }
+                } catch (NoWay e) {
+                    throw new MacroError(Txt.of("In der Nähe, aber nicht erreichbar: {0}", "Nearby, but out of reach: {0}")
+                            .with(Hands.label(g, pattern)));
                 }
                 arrived = true;
                 int[] p = reachable(g);
@@ -237,7 +255,7 @@ public final class GoTo implements Task {
             }
 
             private int[] reachable(GameApi g) {
-                return search.found.stream().limit(40).filter(p -> Dig.aim(g, p) != null)
+                return search.found.stream().filter(p -> Dig.aim(g, p) != null)
                         .min(Comparator.comparingDouble(p -> View.eyeDistance(g, p[0], p[1], p[2]))).orElse(null);
             }
 
@@ -253,9 +271,12 @@ public final class GoTo implements Task {
         };
     }
 
-    /** Läuft zum nächsten Mob oder Item und folgt ihm, wenn er weitergeht. */
+    /** Läuft zum nächsten Mob oder Item und folgt ihm, wenn er weitergeht. Unerreichbare werden übersprungen. */
     public static Task mob(String pattern, double radius) {
+        // Drei Mal so weit außen herum reicht. Mehr würde bei jedem Item oben im Laub lange aufhalten.
+        int nodes = (int) Math.min(MAX_NODES, 1500 + 30 * radius * radius);
         return new Task() {
+            private final Set<Object> unreachable = new HashSet<>();
             private GoTo walk;
             private double px;
             private double pz;
@@ -265,7 +286,7 @@ public final class GoTo implements Task {
             @Override
             public boolean tick(Ctx c) {
                 GameApi g = c.game;
-                Mob m = Use.nearest(g, pattern, radius);
+                Mob m = nearest(g);
                 if (m == null) {
                     return true;
                 }
@@ -276,15 +297,32 @@ public final class GoTo implements Task {
                 if (walk == null || Math.hypot(m.x() - px, m.z() - pz) > 1.5) {
                     px = m.x();
                     pz = m.z();
-                    walk = new GoTo(PathFinder.near(px, m.y(), pz, item ? 0.75 : 1.8), false);
+                    walk = new GoTo(PathFinder.near(px, m.y(), pz, item ? 0.75 : 1.8), false, nodes);
                 }
-                if (walk.tick(c)) {
-                    if (item || ++rounds > 3) {
-                        return true;
+                try {
+                    if (walk.tick(c)) {
+                        if (item || ++rounds > 3) {
+                            return true;
+                        }
+                        walk = null;
                     }
+                } catch (NoWay e) {
+                    unreachable.add(m.handle());
                     walk = null;
+                    if (!item && nearest(g) == null) {
+                        throw e; // Items liegen oft irgendwo oben, ein Mob hinter einem Zaun ist eine Meldung wert.
+                    }
                 }
                 return ++ticks > 20 * 60;
+            }
+
+            private Mob nearest(GameApi g) {
+                for (Mob m : g.mobs(radius)) {
+                    if (m.matches(pattern) && !unreachable.contains(m.handle())) {
+                        return m;
+                    }
+                }
+                return null;
             }
         };
     }

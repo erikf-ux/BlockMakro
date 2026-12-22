@@ -23,6 +23,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
@@ -30,6 +31,8 @@ import net.minecraft.util.context.ContextMap;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -41,11 +44,13 @@ import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay;
 import net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay;
 import net.minecraft.world.item.crafting.display.SlotDisplayContext;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
@@ -502,12 +507,27 @@ public final class McGame implements GameApi {
         ItemStack stack = mc.player.getInventory().getItem(slot);
         double speed = stack.getDestroySpeed(state);
         if (speed > 1) {
-            int level = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(Enchantments.EFFICIENCY)
-                    .map(e -> EnchantmentHelper.getItemEnchantmentLevel(e, stack)).orElse(0);
+            int level = level(stack, Enchantments.EFFICIENCY);
             speed += level > 0 ? level * level + 1 : 0;
         }
         boolean drops = !state.requiresCorrectToolForDrops() || stack.isCorrectToolForDrops(state);
         return drops ? speed : speed * 0.3;
+    }
+
+    @Override
+    public double weaponDamage(int slot) {
+        ItemStack stack = mc.player.getInventory().getItem(slot);
+        ItemAttributeModifiers mods = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+        double damage = mods.compute(Attributes.ATTACK_DAMAGE, 1, EquipmentSlot.MAINHAND);
+        int sharp = level(stack, Enchantments.SHARPNESS);
+        damage += sharp > 0 ? 0.5 * sharp + 0.5 : 0;
+        // Nach einem Treffer ist ein Mob eine halbe Sekunde geschützt, schneller schlagen bringt also nichts.
+        return damage * Math.min(2, mods.compute(Attributes.ATTACK_SPEED, 4, EquipmentSlot.MAINHAND));
+    }
+
+    private int level(ItemStack stack, ResourceKey<Enchantment> enchantment) {
+        return mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(enchantment)
+                .map(e -> EnchantmentHelper.getItemEnchantmentLevel(e, stack)).orElse(0);
     }
 
     private List<Slot> containerSlots() {

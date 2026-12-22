@@ -183,6 +183,9 @@ public interface GameApi {
     /** Wie schnell das Werkzeug aus diesem Platz den Block abbaut. */
     double toolSpeed(int slot, int x, int y, int z);
 
+    /** Schaden je Sekunde mit dem Item aus diesem Platz als Waffe. */
+    double weaponDamage(int slot);
+
     /** Zahl der Plätze im offenen Behälter, -1 wenn keiner offen ist. */
     int containerSize();
 

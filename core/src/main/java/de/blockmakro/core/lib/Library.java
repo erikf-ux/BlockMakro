@@ -207,8 +207,8 @@ public final class Library {
                 .run(c -> c.task(GoTo.block(c.id("block"), c.num("n"), false)));
         def("move.tomob", MOVE, STACK, "laufe zu {mob} im Umkreis {n}", "go to {mob} within {n}")
                 .in("mob", Kind.MOB, "#item").in("n", Kind.NUM, "8")
-                .help("Läuft zum nächsten Mob oder sammelt das nächste Item vom Boden ein.",
-                        "Walks to the nearest mob or picks up the nearest item from the ground.")
+                .help("Läuft zum nächsten Mob oder sammelt das nächste Item vom Boden ein. Unerreichbare werden übersprungen.",
+                        "Walks to the nearest mob or picks up the nearest item. Skips those that are out of reach.")
                 .run(c -> c.task(GoTo.mob(c.menu("mob"), c.num("n"))));
         def("move.center", MOVE, STACK, "stelle dich in die Blockmitte", "stand in the middle of the block")
                 .help("Rückt die Figur genau in die Mitte des Blocks.", "Moves you exactly to the middle of the block.")
@@ -357,6 +357,10 @@ public final class Library {
                                 || Hands.hold(x.game, Hands.bestTool(x.game, p));
                     });
                 });
+        def("inv.weapon", INVENTORY, STACK, "nimm die beste Waffe", "hold the best weapon")
+                .help("Nimmt Schwert, Axt oder was sonst am meisten Schaden macht. Fast kaputte Waffen werden geschont.",
+                        "Takes the sword, axe or whatever deals the most damage. Weapons about to break are spared.")
+                .run(c -> c.task(x -> Hands.hold(x.game, Hands.bestWeapon(x.game))));
         def("inv.slot", INVENTORY, STACK, "wähle Platz {n} der Schnellleiste", "select hotbar slot {n}")
                 .in("n", Kind.NUM, "1")
                 .help("Plätze 1 bis 9, wie die Zifferntasten.", "Slots 1 to 9, like the number keys.")
