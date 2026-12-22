@@ -4,6 +4,7 @@ import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Item;
+import de.blockmakro.core.game.Wear;
 import de.blockmakro.core.run.MacroError;
 import java.util.Set;
 import java.util.function.IntToDoubleFunction;

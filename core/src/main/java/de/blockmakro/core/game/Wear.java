@@ -1,6 +1,5 @@
-package de.blockmakro.core.act;
+package de.blockmakro.core.game;
 
-import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Item;
 
 /** Haltbarkeit von Werkzeug und Rüstung. Leere Plätze und Unzerstörbares gelten immer als neu. */

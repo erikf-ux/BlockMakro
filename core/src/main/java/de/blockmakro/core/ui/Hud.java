@@ -2,8 +2,8 @@ package de.blockmakro.core.ui;
 
 import static de.blockmakro.core.Txt.of;
 
-import de.blockmakro.core.act.Wear;
 import de.blockmakro.core.game.GameApi;
+import de.blockmakro.core.game.Wear;
 import de.blockmakro.core.model.Project;
 import de.blockmakro.core.run.Engine;
 import java.util.List;
