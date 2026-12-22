@@ -1,0 +1,22 @@
+net.minecraft.client.Options keyUse|keyAttack|keyShift|keySprint|toggle|pauseOnLostFocus
+net.minecraft.client.ToggleKeyMapping
+net.minecraft.client.KeyMapping
+net.minecraft.client.Minecraft rightClickDelay|missTime|startUseItem|startAttack|continueAttack|disconnect|handleKeybinds|pickBlock|hitResult|setScreen|isPaused|player|gameMode
+net.minecraft.client.multiplayer.MultiPlayerGameMode
+net.minecraft.client.multiplayer.ClientLevel disconnect|QUIT|entitiesForRendering|addBreakingBlockEffect|dimension
+net.minecraft.world.entity.projectile.FishingHook
+net.minecraft.world.entity.player.Player fishing|isSleeping|canHarm|attackStrength|getInventory|isUsingItem|startFallFlying
+net.minecraft.client.player.LocalPlayer isUsingItem|closeContainer|swing|getViewYRot|getViewXRot|isHandsBusy|drop|sendOpenInventory|clientSideCloseContainer
+net.minecraft.world.entity.LivingEntity isUsingItem|isSleeping|getActiveEffects|getEffect|hasEffect|hurtTime|lastHurt|onClimbable|isFallFlying|getUseItem
+net.minecraft.world.entity.Entity isOnFire|isPassenger|isSprinting|isShiftKeyDown|isInWater|isInLava|isUnderWater|horizontalCollision|getDeltaMovement|isVehicle|getVehicle|onGround|isCrouching
+net.minecraft.world.inventory.MerchantMenu
+net.minecraft.world.item.trading.MerchantOffer
+net.minecraft.network.protocol.game.ServerboundSelectTradePacket
+net.minecraft.world.level.Level dimension|NETHER|END|OVERWORLD
+net.minecraft.resources.ResourceKey
+net.minecraft.world.entity.player.Inventory
+net.minecraft.world.item.equipment.Equippable
+net.minecraft.world.item.ItemCooldowns
+net.minecraft.client.multiplayer.ClientPacketListener sendChat|sendCommand|getConnection|send|getServerData
+net.minecraft.world.level.block.CropBlock
+net.minecraft.client.gui.components.ChatComponent addMessage|public

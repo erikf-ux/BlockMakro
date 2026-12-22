@@ -1,0 +1,20 @@
+name: Nachschlagen
+on:
+  push:
+    branches: [nachschlagen]
+jobs:
+  javap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :1.21.11:compileJava --console=plain
+      - run: |
+          JARS=$(find ~/.gradle/caches/fabric-loom .gradle versions -name "*minecraft*.jar" 2>/dev/null | grep -v sources | tr '\n' ':')
+          echo "$JARS" | tr ':' '\n' | head
+          while read -r c rest; do echo "@@@ $c"; javap -p -cp "$JARS" "$c" 2>&1 | if [ -n "$rest" ]; then grep -E "$rest|class |interface |Error" ; else cat; fi; done < klassen.txt
