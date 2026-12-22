@@ -53,6 +53,8 @@ public final class InGameTest implements FabricClientGameTest {
             test("notaus_truhe", this::emergencyStopWithChest);
             test("umschalten", this::toggledSneaking);
             test("tod", this::death);
+            test("beispiel_baumfaeller", this::exampleLumberjack);
+            test("beispiel_aufpasser", this::exampleGuard);
             test("beispiel_stripmine", this::exampleStripMine);
             test("beispiel_treppe", this::exampleStairs);
             // Erst jetzt groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
@@ -97,12 +99,26 @@ public final class InGameTest implements FabricClientGameTest {
         world.getServer().runCommand(c);
     }
 
+    /** Bringt die Figur an einen Ort und wartet, bis dort alles geladen ist. */
+    private void travel(double x, double y, double z) {
+        command("tp @a " + x + " " + y + " " + z + " 0 0");
+        context.waitTicks(10);
+        world.getClientWorld().waitForChunksDownload();
+    }
+
     private void reset() {
         context.runOnClient(mc -> {
             BlockMakroClient.engine().stop(null);
+            if (!mc.player.isAlive()) {
+                mc.player.respawn();
+            }
             mc.setScreen(null);
         });
+        context.waitFor(mc -> mc.player != null && mc.player.isAlive(), 200);
         command("gamemode survival @a");
+        if (context.computeOnClient(mc -> mc.player.distanceToSqr(0.5, Y, 0.5) > 1600)) {
+            travel(0.5, Y, 0.5);
+        }
         command("difficulty easy");
         command("effect clear @a");
         command("clear @a");
@@ -418,13 +434,12 @@ public final class InGameTest implements FabricClientGameTest {
     }
 
     private void exampleStripMine() {
-        command("fill 97 " + Y + " 0 103 " + (Y + 6) + " 56 air");
+        travel(100.5, Y, 0.5);
         command("fill 97 " + Y + " 1 103 " + (Y + 4) + " 56 stone");
-        command("tp @a 100.5 " + Y + " 0.5 0 0");
         command("give @a iron_pickaxe");
         command("give @a torch 32");
-        context.waitTicks(20);
-        world.getClientWorld().waitForChunksDownload();
+        context.waitTicks(10);
+        check(block(100, Y, 40).equals("stone"), "Testgang fehlt");
         play(Examples.ALL.get(0).create(Lang.DE), 12000);
         at(100.5, Y, 50.5);
         check(block(100, Y + 1, 50).equals("air") && block(100, Y, 51).equals("stone"), "Gang endet falsch");
@@ -435,13 +450,51 @@ public final class InGameTest implements FabricClientGameTest {
     }
 
     private void exampleStairs() {
+        travel(140.5, Y, 0.5);
         command("fill 147 " + Y + " -3 153 " + (Y + 25) + " 30 stone");
         command("tp @a 150.5 " + (Y + 26) + " 0.5 0 0");
         command("give @a iron_pickaxe");
-        context.waitTicks(20);
-        world.getClientWorld().waitForChunksDownload();
+        context.waitTicks(10);
+        check(block(150, Y + 25, 0).equals("stone"), "Testberg fehlt");
         play(Examples.ALL.get(3).create(Lang.DE), 12000);
         at(150.5, Y + 6, 20.5);
+        context.runOnClient(mc -> mc.player.setYRot(180));
+        context.waitTicks(3);
+        context.takeScreenshot("beispiel_treppe");
+    }
+
+    /** Zehn echte Eichen, so wie sie in der Welt wachsen. */
+    private void exampleLumberjack() {
+        for (int x = -12; x <= 12; x += 6) {
+            command("place feature oak " + x + " " + Y + " 8");
+            command("place feature oak " + x + " " + Y + " 15");
+        }
+        command("give @a iron_axe");
+        context.waitTicks(10);
+        context.takeScreenshot("beispiel_wald");
+        play(Examples.ALL.get(2).create(Lang.DE), 12000);
+        check(count("oak_log") >= 32, "Stämme: " + count("oak_log"));
+    }
+
+    private void exampleGuard() {
+        command("give @a bread 8");
+        command("give @a diamond_sword");
+        command("effect give @a hunger 20 200");
+        context.waitFor(mc -> mc.player.getFoodData().getFoodLevel() < 10, 600);
+        command("effect clear @a");
+        context.runOnClient(mc -> BlockMakroClient.engine().start(Examples.ALL.get(4).create(Lang.DE)));
+        context.waitFor(mc -> mc.player.getFoodData().getFoodLevel() >= 14, 400);
+        for (int i = 0; i < 2; i++) {
+            command("summon husk 0.5 " + Y + " 8.5 {Silent:1b,PersistenceRequired:1b}");
+            context.waitFor(mc -> !clear(), 100);
+            context.waitFor(mc -> clear(), 600);
+        }
+        check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING), "Aufpasser läuft nicht mehr");
+    }
+
+    /** Wahr, wenn kein Wüstenzombie mehr in der Nähe ist. */
+    private static boolean clear() {
+        return BlockMakroClient.game().mobs(20).stream().noneMatch(m -> m.id().equals("husk"));
     }
 
     // ---------------------------------------------------------------- Editor mit echter Maus
@@ -488,10 +541,21 @@ public final class InGameTest implements FabricClientGameTest {
         });
     }
 
+    private void control(int key) {
+        context.getInput().holdControl();
+        context.getInput().pressKey(key);
+        context.getInput().releaseControl();
+        context.waitTicks(2);
+    }
+
+    private static final String TWO = "move.walk{dir=forward, n=2} ctl.while";
+
     private void editor() {
-        context.runOnClient(mc -> BlockMakroClient.editor().settings.lesson = -1);
-        check(context.computeOnClient(mc -> BlockMakroClient.editor().settings.lang == Lang.DE), "nicht auf Deutsch");
         openEditor();
+        check(context.computeOnClient(mc -> BlockMakroClient.editor().settings.lang == Lang.DE), "nicht auf Deutsch");
+        context.takeScreenshot("editor_erster_start");
+        context.runOnClient(mc -> BlockMakroClient.editor().settings.lesson = -1);
+        context.waitTicks(2);
         context.takeScreenshot("editor_leer");
         context.getInput().pressKey(GLFW.GLFW_KEY_F1);
         context.waitTicks(3);
@@ -530,9 +594,28 @@ public final class InGameTest implements FabricClientGameTest {
         context.getInput().typeChars("2");
         context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
         context.waitTicks(2);
-        check(projectText().contains("move.walk{dir=forward, n=2} ctl.while"), "Zahl nicht geändert: " + projectText());
+        check(projectText().contains(TWO), "Zahl nicht geändert: " + projectText());
         cursor(700, 400);
         context.takeScreenshot("editor_gebaut");
+
+        // Rückgängig und Wiederholen, erst mit den Tasten, dann mit den Knöpfen
+        control(GLFW.GLFW_KEY_Z);
+        check(!projectText().contains(TWO), "Strg+Z wirkt nicht: " + projectText());
+        control(GLFW.GLFW_KEY_Y);
+        check(projectText().contains(TWO), "Strg+Y wirkt nicht: " + projectText());
+        click(238, 12);
+        check(!projectText().contains(TWO), "Knopf Rückgängig wirkt nicht: " + projectText());
+        click(262, 12);
+        check(projectText().contains(TWO), "Knopf Wiederholen wirkt nicht: " + projectText());
+
+        // Menü mit der rechten Maustaste, Esc schließt nur das Menü
+        cursor(420, 210);
+        context.getInput().pressMouse(1);
+        context.waitTicks(3);
+        context.takeScreenshot("editor_menue");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        check(context.computeOnClient(mc -> mc.screen instanceof EditorScreen), "Esc im Menü schließt den Editor");
 
         // Item-Auswahl ansehen
         category(5);
@@ -546,6 +629,12 @@ public final class InGameTest implements FabricClientGameTest {
         context.waitTicks(2);
         check(projectText().contains("block=oak_log"), "Eichenstamm nicht gewählt: " + projectText());
 
+        click(208, 12);              // Einzelschritt: nur "gehe 2 Blöcke"
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.PAUSED, 200);
+        context.waitTicks(10);
+        at(0.5, Y, 2.5);
+        context.takeScreenshot("editor_einzelschritt");
+
         click(117, 12);              // Start
         check(context.computeOnClient(mc -> mc.screen == null), "Editor bleibt beim Start offen");
         context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 600);
@@ -555,7 +644,7 @@ public final class InGameTest implements FabricClientGameTest {
 
     /** Laufen und Abbauen müssen auch gehen, während man dem Makro im Editor zusieht. */
     private void runWithOpenEditor() {
-        command("fill -1 " + Y + " 5 1 " + (Y + 2) + " 9 stone");
+        command("fill -1 " + Y + " 15 1 " + (Y + 2) + " 19 stone");
         command("give @a iron_pickaxe");
         context.waitTicks(5);
         context.runOnClient(mc -> BlockMakroClient.editor().settings.closeOnStart = false);
@@ -567,9 +656,24 @@ public final class InGameTest implements FabricClientGameTest {
             check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING), "läuft nicht");
             cursor(700, 400);
             context.takeScreenshot("editor_laeuft");
-            context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 600);
-            at(0.5, Y, 4.5);
-            check(block(0, Y, 5).equals("air"), "bei offenem Editor nicht abgebaut");
+
+            click(160, 12);          // Pause
+            check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.PAUSED), "Pause wirkt nicht");
+            context.waitTicks(10);
+            double z = context.computeOnClient(mc -> mc.player.getZ());
+            context.waitTicks(20);
+            check(Math.abs(context.computeOnClient(mc -> mc.player.getZ()) - z) < 0.01, "läuft in der Pause weiter");
+            click(160, 12);          // Weiter
+            context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 1000);
+            at(0.5, Y, 14.5);
+            check(block(0, Y, 15).equals("air"), "bei offenem Editor nicht abgebaut");
+
+            click(117, 12);
+            context.waitTicks(2);
+            check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING), "zweiter Start wirkt nicht");
+            context.getInput().holdKeyFor(GLFW.GLFW_KEY_H, 3);
+            context.waitTicks(2);
+            check(context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE), "Not-Aus im Editor wirkt nicht");
         } finally {
             context.runOnClient(mc -> {
                 BlockMakroClient.editor().settings.closeOnStart = true;
