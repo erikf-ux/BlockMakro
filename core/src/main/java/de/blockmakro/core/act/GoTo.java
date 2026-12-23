@@ -140,7 +140,7 @@ public final class GoTo implements Task {
         if (Double.isNaN(yaw) || distance >= 0.15 || ahead != n) {
             yaw = Math.toDegrees(Math.atan2(-(ahead.x + 0.5 - g.x()), ahead.z + 0.5 - g.z()));
         }
-        e.head.turn(yaw, 12);
+        e.head.steer(yaw, 12);
         double off = Math.abs(Head.wrap(yaw - g.yaw()));
         if (off < e.head.aside()) {
             e.hold(Key.FORWARD);

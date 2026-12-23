@@ -15,11 +15,16 @@ public final class Natural {
     public Range offset = OFFSET;
     /** So viele Sekunden zögert die Figur vor jedem Schritt. */
     public Range delay = DELAY;
+    /** Nach so vielen Sekunden Laufen bleibt die Figur kurz stehen, null = nie. */
+    public Range every;
+    /** Und zwar so viele Sekunden lang. */
+    public Range rest = new Range(0, 0);
 
     void reset() {
         on = false;
         speed = SPEED;
         offset = OFFSET;
         delay = DELAY;
+        every = null;
     }
 }

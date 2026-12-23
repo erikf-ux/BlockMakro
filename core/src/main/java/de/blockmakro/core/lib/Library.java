@@ -414,6 +414,15 @@ public final class Library {
                 .help("Macht vor jeder Handlung eine kleine zufällige Pause. Schaltet natürliche Bewegungen ein.",
                         "Makes a small random pause before every action. Switches natural movement on.")
                 .run(c -> natural(c, n -> n.delay = c.range("a", "b").within(0, 60)));
+        def("nat.stops", NATURAL, STACK, "halte beim Laufen alle {a} bis {b} Sekunden für {c} bis {d} Sekunden an",
+                "pause walking every {a} to {b} seconds for {c} to {d} seconds")
+                .in("a", Kind.NUM, "8").in("b", Kind.NUM, "20").in("c", Kind.NUM, "0.2").in("d", Kind.NUM, "0.8")
+                .help("Die Figur bleibt beim Laufen ab und zu kurz stehen und geht dann von selbst weiter. Der Dauerabbau arbeitet dabei weiter.",
+                        "The character stops for a moment now and then while walking and then goes on by itself. Keep mining continues meanwhile.")
+                .run(c -> natural(c, n -> {
+                    n.every = c.range("a", "b").within(0.5, 3600);
+                    n.rest = c.range("c", "d").within(0, 600);
+                }));
         def("nat.look", NATURAL, STACK, "schau dich kurz um", "look around briefly").body(Body.HEAD)
                 .help("Schaut ein- oder zweimal zur Seite und dann genau wieder in die alte Richtung.",
                         "Looks to the side once or twice and then exactly back in the old direction.")
@@ -1194,7 +1203,13 @@ public final class Library {
         def(op, MATH, BOOLEAN, "{a} " + sign + " {b}", "{a} " + sign + " {b}").easy()
                 .in("a", Kind.TEXT, "").in("b", Kind.TEXT, "50").help(de, en)
                 .get(c -> {
-                    int r = Values.cmp(c.value("a"), c.value("b"));
+                    Object a = c.value("a");
+                    Object b = c.value("b");
+                    Range range = b instanceof String s && Values.isNum(a) ? Range.parse(s) : null;
+                    if (range != null && sign.equals("=")) {
+                        return Values.num(a) >= range.from() && Values.num(a) <= range.to(); // "Höhe = 10 bis 20"
+                    }
+                    int r = Values.cmp(a, range == null ? b : (Object) range.pick(c.engine.random));
                     return switch (sign) {
                         case "<" -> r < 0;
                         case ">" -> r > 0;

@@ -50,10 +50,6 @@ public final class Toggles {
     private boolean still;
     private long hitAt = -1;
     private boolean pressing;
-    /** Linie, auf der der Dauerlauf bleiben soll: Anfang und Richtung in Grad. */
-    private double lineX;
-    private double lineZ;
-    private double lineYaw = Double.NaN;
 
     Toggles(Engine engine) {
         this.engine = engine;
@@ -176,7 +172,6 @@ public final class Toggles {
     void release() {
         stopDigging();
         hitAt = -1;
-        lineYaw = Double.NaN;
         if (pressing) {
             pressing = false;
             g.pressUse(false);
@@ -217,39 +212,18 @@ public final class Toggles {
     /** Tasten, die in diesem Tick gedrückt sein sollen. */
     void press(Set<Key> out) {
         out.addAll(keys);
-        boolean legs = !engine.busy(b -> b.legs) && g.containerSize() < 0;
-        if (on(Kind.JUMP) && legs) {
+        if (engine.busy(b -> b.legs) || g.containerSize() >= 0) {
+            return;
+        }
+        if (on(Kind.JUMP)) {
             out.add(Key.JUMP);
         }
-        if (!on(Kind.WALK) || !legs) {
-            lineYaw = Double.NaN;
-            return;
-        }
         // Mit Dauerabbau läuft die Figur nur weiter, wenn der auch arbeiten kann. Sonst bliebe etwas stehen.
-        if (still || on(Kind.MINE) && (engine.head.swinging() || engine.busy(b -> b.hands))) {
-            return;
+        boolean wait = still || engine.resting()
+                || on(Kind.MINE) && (engine.head.swinging() || engine.busy(b -> b.hands));
+        if (on(Kind.WALK) && !wait) {
+            out.addAll(keys(way));
         }
-        Set<Key> walk = keys(way);
-        out.addAll(walk);
-        double yaw = engine.head.yaw() + angle(walk);
-        if (Double.isNaN(lineYaw) || Math.abs(Head.wrap(yaw - lineYaw)) > 0.05) {
-            lineYaw = yaw;
-            lineX = g.x();
-            lineZ = g.z();
-        }
-    }
-
-    /**
-     * Zu welcher Seite der Blick ausweichen soll, damit der Dauerlauf auf seiner Linie bleibt:
-     * 1 rechts, -1 links, 0 egal. Kleine Abweichungen heben sich dadurch auf langen Wegen auf.
-     */
-    int side() {
-        if (Double.isNaN(lineYaw)) {
-            return 0;
-        }
-        double a = Math.toRadians(lineYaw);
-        double right = -(g.x() - lineX) * Math.cos(a) - (g.z() - lineZ) * Math.sin(a);
-        return right > 0.12 ? -1 : right < -0.12 ? 1 : 0;
     }
 
     private void dig(Hit target) {

@@ -542,7 +542,47 @@ public class MotionTest {
             assertTrue(g.pz > 130);
             worst = Math.max(worst, Math.abs(g.px - 0.5));
         }
-        assertTrue("höchstens ein halber Block daneben: " + worst, worst < 0.6);
+        assertTrue("höchstens ein halber Block daneben: " + worst, worst < 0.5);
+    }
+
+    /** Ein Steg, nur einen Block breit: 40 Blöcke geradeaus, dann 40 nach links, darunter geht es tief hinunter. */
+    private void narrowPath() {
+        g.fill(-3, 30, -3, 46, 63, 46, "air");
+        g.fill(0, 63, 0, 0, 63, 40, "stone");
+        g.fill(0, 63, 40, 40, 63, 40, "stone");
+    }
+
+    @Test
+    public void naturalWalkingNeverFallsOffANarrowPath() {
+        for (int seed = 0; seed < 60; seed++) {
+            for (String way : List.of("gehen", "seitwärts", "Dauerlauf", "bis", "Weg")) {
+                fresh(seed);
+                narrowPath();
+                Block walk = switch (way) {
+                    case "Dauerlauf" -> k.b("move.keep", "dir", "forward", "on", "on");
+                    case "bis" -> k.b("move.until", "dir", "forward", "c", k.b("op.gt", "a", k.b("sen.pos", "axis", "z"), "b", 38));
+                    case "Weg" -> k.b("move.goto", "x", 40, "y", 64, "z", 40);
+                    default -> k.b("move.walk", "dir", "forward", "n", 40);
+                };
+                if (way.equals("seitwärts")) {
+                    k.start(k.b("nat.on", "on", "on"), walk, k.b("move.walk", "dir", "left", "n", 40), k.b("move.walk", "dir", "right", "n", 40));
+                } else {
+                    k.start(k.b("nat.on", "on", "on"), walk);
+                }
+                k.engine.start(k.project);
+                for (int t = 0; t < 900 && k.engine.state() == Engine.State.RUNNING && g.pz < 40; t++) {
+                    k.more(1);
+                    assertEquals(way + " Nr. " + seed + " fällt bei " + g.px + " " + g.pz, 64, g.py, 0.001);
+                }
+                assertNull(k.error());
+                if (!way.equals("Dauerlauf")) {
+                    k.more(1500);
+                    assertEquals(way + " Nr. " + seed, 64, g.py, 0.001);
+                    assertEquals("Fertig.", k.engine.notice().text().de());
+                    assertEquals(way.equals("Weg") ? 40 : 0, (int) Math.floor(g.px));
+                }
+            }
+        }
     }
 
     @Test
@@ -575,6 +615,56 @@ public class MotionTest {
         k.more(300);
         assertEquals("bleibt, wo der Spieler hinschaut", 120, g.yaw, 2.05);
         assertEquals(20, g.pitch, 2.05);
+    }
+
+    @Test
+    public void stopsNowAndThenWhileWalking() {
+        for (boolean toggle : new boolean[] {true, false}) {
+            for (int seed = 0; seed < 10; seed++) {
+                fresh(seed);
+                k.start(k.b("nat.stops", "a", 2, "b", 4, "c", 0.5, "d", 1), k.b("nat.delay", "a", 0, "b", 0),
+                        toggle ? k.b("move.keep", "dir", "left", "on", "on") : k.b("move.walk", "dir", "left", "n", 200));
+                k.engine.start(k.project);
+                List<Integer> walks = new ArrayList<>();
+                List<Integer> rests = new ArrayList<>();
+                int since = 0;
+                boolean walking = true;
+                for (int t = 0; t < 900; t++) {
+                    k.more(1);
+                    boolean now = !g.pressed.isEmpty();
+                    if (now != walking) {
+                        (walking ? walks : rests).add(since);
+                        since = 0;
+                        walking = now;
+                    }
+                    since++;
+                }
+                assertNull(k.error());
+                assertTrue("hält mehrmals an: " + rests, rests.size() >= 6);
+                assertTrue("" + walks, walks.stream().allMatch(w -> w >= 40 && w <= 82));
+                assertTrue("" + rests, rests.stream().allMatch(r -> r >= 10 && r <= 22));
+                assertTrue("und läuft immer weiter: " + g.px, g.px > 120);
+                assertEquals(0.5, g.pz, 0.5);
+            }
+        }
+        // Eine lange Pause mitten auf dem Weg bricht das Laufen nicht ab.
+        fresh(1);
+        k.start(k.b("nat.stops", "a", 1, "b", 1, "c", 3, "d", 3), k.b("move.walk", "n", 9), k.b("move.goto", "x", 5, "y", 64, "z", 14)).run(900);
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals(5, (int) Math.floor(g.px));
+        assertEquals(14, (int) Math.floor(g.pz));
+    }
+
+    @Test
+    public void comparisonsTakeRangesToo() {
+        Object[][] cases = {{"5", "=", "2 bis 5", true}, {"6", "=", "2 bis 5", false}, {"1", "<", "2 bis 5", true}, {"6", "<", "2 bis 5", false},
+            {"6", ">", "2-5", true}, {"2", ">", "2 bis 5", false}, {"2 bis 5", "=", "2 bis 5", true}, {"a", "=", "b", false}};
+        for (Object[] c : cases) {
+            k.project.scripts.clear();
+            String op = c[1].equals("=") ? "op.eq" : c[1].equals("<") ? "op.lt" : "op.gt";
+            k.start(k.b("var.set", "v", "r", "x", k.b(op, "a", c[0], "b", c[2]))).run(3);
+            assertEquals(c[0] + " " + c[1] + " " + c[2], c[3], k.engine.var("r"));
+        }
     }
 
     @Test
@@ -642,7 +732,7 @@ public class MotionTest {
     @Test
     public void everyActionSaysWhatItNeeds() {
         Set<String> free = Set.of("move.jump", "move.keep", "move.halt", "move.sneak", "move.sprint", "move.keepjump", "move.save", "nat.on",
-                "nat.speed", "nat.offset", "nat.delay", "act.keepmine", "act.keephit", "act.keepuse", "act.say", "act.chat", "act.sound", "inv.slot");
+                "nat.speed", "nat.offset", "nat.delay", "nat.stops", "act.keepmine", "act.keephit", "act.keepuse", "act.say", "act.chat", "act.sound", "inv.slot");
         for (BlockDef d : Library.all()) {
             boolean acts = d.cat == Category.MOVE || d.cat == Category.NATURAL || d.cat == Category.ACTION || d.cat == Category.INVENTORY;
             assertEquals(d.op, acts && !free.contains(d.op), d.body != Body.NONE);

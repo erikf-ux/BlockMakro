@@ -34,6 +34,9 @@ public final class Walk {
         private final double tx;
         private final double tz;
         private final double tolerance;
+        /** Anfang des Wegs. */
+        private double sx = Double.NaN;
+        private double sz;
         private double lastX = Double.NaN;
         private double lastZ;
         private double best = Double.MAX_VALUE;
@@ -52,8 +55,19 @@ public final class Walk {
             double vz = Double.isNaN(lastX) ? 0 : g.z() - lastZ;
             lastX = g.x();
             lastZ = g.z();
-            double dx = tx - g.x();
-            double dz = tz - g.z();
+            if (Double.isNaN(sx)) {
+                sx = g.x();
+                sz = g.z();
+            }
+            // Angesteuert wird ein Punkt kurz voraus auf der geraden Linie. Mit leicht schrägem Blick
+            // würde die Figur sonst auf langen Wegen erst einen Bogen laufen, auf einer Brücke ins Leere.
+            double length = Math.hypot(tx - sx, tz - sz);
+            double ux = length < 1e-6 ? 0 : (tx - sx) / length;
+            double uz = length < 1e-6 ? 0 : (tz - sz) / length;
+            double done = Math.max(0, (g.x() - sx) * ux + (g.z() - sz) * uz);
+            double back = Math.max(0, length - done - 1);
+            double dx = tx - ux * back - g.x();
+            double dz = tz - uz * back - g.z();
             double yaw = Math.toRadians(g.yaw());
             double fx = -Math.sin(yaw);
             double fz = Math.cos(yaw);
@@ -62,7 +76,7 @@ public final class Walk {
             double speedF = vx * fx + vz * fz;
             double speedR = -vx * fz + vz * fx;
 
-            double distance = Math.hypot(dx, dz);
+            double distance = Math.hypot(tx - g.x(), tz - g.z());
             double speed = Math.hypot(vx, vz);
             if (distance <= tolerance && speed < 0.03) {
                 return true;

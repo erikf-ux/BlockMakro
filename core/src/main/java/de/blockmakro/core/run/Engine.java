@@ -59,6 +59,13 @@ public final class Engine {
     private double lastZ;
     private double walking = Double.NaN;
     private int stuck;
+    /** Linie, auf der die Figur mit natürlichen Bewegungen bleiben soll: Anfang und Richtung in Grad. */
+    private double lineX;
+    private double lineZ;
+    private double lineYaw = Double.NaN;
+    /** Natürliche Pausen beim Laufen: Ticks bis zur nächsten und wie lange die laufende noch dauert. */
+    private long untilRest;
+    private long resting;
     private String heard = "";
     /** Was das Makro selbst in den Chat geschrieben hat und wann. */
     private String sent = "";
@@ -146,6 +153,9 @@ public final class Engine {
         minedAt = 0;
         stuck = 0;
         walking = Double.NaN;
+        lineYaw = Double.NaN;
+        untilRest = 0;
+        resting = 0;
         heard = "";
         sent = "";
         natural.reset();
@@ -247,6 +257,7 @@ public final class Engine {
         held.clear();
         head.beginTick();
         watchProgress();
+        resting = Math.max(0, resting - 1);
         if (!stepping || scripts.isEmpty()) {
             fireEvents();
         }
@@ -266,14 +277,57 @@ public final class Engine {
             game.key(k, held.contains(k));
         }
         walking = game.yaw() + Toggles.angle(held);
+        planRest();
         boolean active = toggles.any() || busy(b -> b.legs);
-        head.endTick(mined() || active && !busy(b -> b.head), toggles.side(), toggles::keepsTarget);
+        head.endTick(mined() || active && !busy(b -> b.head), side(), toggles::keepsTarget);
         if (scripts.isEmpty() && !listening && !toggles.any()) {
             halt();
             notice = new Notice(Txt.of("Fertig.", "Done."), false, 0);
         } else if (stepping && !scripts.isEmpty() && scripts.stream().allMatch(s -> s.stepped && s.task == null)) {
             pause();
         }
+    }
+
+    /**
+     * Zu welcher Seite der Blick ausweichen soll, damit die Figur beim Laufen auf ihrer Linie bleibt:
+     * 1 rechts, -1 links, 0 egal. Kleine Abweichungen heben sich dadurch auch auf langen Wegen auf.
+     */
+    private int side() {
+        double angle = Toggles.angle(held);
+        if (busy(b -> b.legs && b.head)) {
+            lineYaw = Double.NaN; // sie läuft gerade zu einem Ziel, danach beginnt eine neue Linie
+            return 0;
+        }
+        if (Double.isNaN(angle)) {
+            return 0;
+        }
+        double yaw = head.yaw() + angle;
+        double a = Math.toRadians(lineYaw);
+        double right = -(game.x() - lineX) * Math.cos(a) - (game.z() - lineZ) * Math.sin(a);
+        if (Double.isNaN(right) || Math.abs(Head.wrap(yaw - lineYaw)) > 0.05 || Math.abs(right) > 3) {
+            lineYaw = yaw;
+            lineX = game.x();
+            lineZ = game.z();
+            return 0;
+        }
+        return right > 0.12 ? -1 : right < -0.12 ? 1 : 0;
+    }
+
+    /** Zählt die Zeit bis zur nächsten natürlichen Pause. Sie beginnt nur, wo die Figur sicher steht. */
+    private void planRest() {
+        if (!natural.on || natural.every == null || Double.isNaN(walking) || !game.onGround() || game.inWater()) {
+            return;
+        }
+        if (untilRest == 0) {
+            untilRest = Math.max(1, Math.round(natural.every.any(random) * 20));
+        } else if (--untilRest == 0) {
+            resting = Math.round(natural.rest.any(random) * 20) + 1;
+        }
+    }
+
+    /** Bleibt die Figur beim Laufen gerade kurz stehen? */
+    boolean resting() {
+        return resting > 0;
     }
 
     /** Merkt sich, wie lange die Figur schon trotz gedrückter Lauftaste nicht vorankommt. */
@@ -302,8 +356,9 @@ public final class Engine {
                         s.delay--;
                         return;
                     }
-                    if (at.def.body == Body.STROLL && toggles.still()) {
-                        return; // erst fertig abbauen, dann weiterlaufen
+                    if (at.def.body == Body.STROLL && toggles.still()
+                            || resting() && (at.def.body == Body.STROLL || at.def.body == Body.TRAVEL)) {
+                        return; // erst fertig abbauen oder verschnaufen, dann weiterlaufen
                     }
                     if (!s.task.tick(s.taskCtx)) {
                         return;

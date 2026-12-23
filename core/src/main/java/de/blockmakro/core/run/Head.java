@@ -53,6 +53,8 @@ public final class Head {
     private boolean far;
     private int calm;
     private int prefer;
+    /** Größte erlaubte Abweichung in Grad. */
+    private double most = 15;
 
     Head(GameApi g, Natural natural, Random random) {
         this.g = g;
@@ -126,6 +128,14 @@ public final class Head {
     public boolean turnFar(double yaw, double pitch) {
         far = true;
         return turn(yaw, clamp(pitch), true);
+    }
+
+    /** Wie {@link #turn}, aber höchstens zwei Grad daneben. Beim Laufen zu einem Ziel zählt der sichere Weg. */
+    public boolean steer(double yaw, double pitch) {
+        most = 2;
+        boolean done = turn(yaw, pitch);
+        most = 15;
+        return done;
     }
 
     /** Wie {@link #turn}, aber ohne Abweichung am Ende. Zum Zielen auf Blöcke und Mobs. */
@@ -237,10 +247,10 @@ public final class Head {
      * @param side 1 nur nach rechts, -1 nur nach links, 0 egal
      */
     private double[] deviation(int side) {
-        double size = natural.offset.any(random);
+        double size = Math.min(most, natural.offset.any(random));
         double way = random.nextDouble() * Math.PI * 2;
-        double yaw = Math.cos(way) * size;
-        return new double[] {side == 0 ? yaw : side * Math.abs(yaw), Math.sin(way) * size * 0.7};
+        double yaw = side == 0 ? Math.cos(way) : side * (0.5 + 0.5 * random.nextDouble());
+        return new double[] {yaw * size, Math.sin(way) * size * 0.7};
     }
 
     // ---------------------------------------------------------------- wandern
@@ -280,6 +290,11 @@ public final class Head {
             return;
         }
         prefer = side;
+        if (side != 0 && (drift == 0 ? offYaw : toYaw) * side <= 0) {
+            // Von der Linie abgekommen: nicht erst später, sondern gleich gegenlenken.
+            drift = 0;
+            calm = Math.min(calm, 3);
+        }
         if (wander(keeps)) {
             look(goalYaw + offYaw, goalPitch + offPitch);
         }
@@ -295,7 +310,7 @@ public final class Head {
             prefer = 0;
             toYaw = to[0];
             toPitch = to[1];
-            drift = 0.1 + 0.4 * random.nextDouble();
+            drift = (0.1 + 0.4 * random.nextDouble()) * Math.max(1, natural.offset.to() / 2);
         }
         double dy = toYaw - offYaw;
         double dp = toPitch - offPitch;
