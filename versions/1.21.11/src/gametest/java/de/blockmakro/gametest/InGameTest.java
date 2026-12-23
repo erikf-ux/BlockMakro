@@ -1306,7 +1306,7 @@ public final class InGameTest implements FabricClientGameTest {
     }
 
     private void pressingKeys() {
-        command("give @a stick 3");
+        command("item replace entity @a weapon.mainhand with stick 3");
         context.waitTicks(5);
         run(100, b("act.key", "key", "key.keyboard.f", "n", 0.1), b("act.key", "key", "key.keyboard.5", "n", 0.1), b("ctl.wait", "n", 0.2));
         check(slot(40).equals("stick"), "F tauscht nicht in die zweite Hand: " + slot(40));
