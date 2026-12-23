@@ -17,4 +17,9 @@ jobs:
       - run: |
           JARS=$(find ~/.gradle/caches/fabric-loom .gradle versions -name "*minecraft*.jar" 2>/dev/null | grep -v sources | tr '\n' ':')
           echo "$JARS" | tr ':' '\n' | head
-          while read -r c rest; do echo "@@@ $c"; javap -p -cp "$JARS" "$c" 2>&1 | if [ -n "$rest" ]; then grep -E "$rest|class |interface |Error" ; else cat; fi; done < klassen.txt
+          while read -r c rest; do
+            echo "@@@ $c $rest"
+            if [ "$rest" = "-c" ]; then javap -p -c -cp "$JARS" "$c" 2>&1
+            elif [ -n "$rest" ]; then javap -p -cp "$JARS" "$c" 2>&1 | grep -E "$rest|class |interface |Error"
+            else javap -p -cp "$JARS" "$c" 2>&1; fi
+          done < klassen.txt
