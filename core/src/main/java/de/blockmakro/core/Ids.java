@@ -47,7 +47,7 @@ public final class Ids {
         GROUPS.put("#stone", Txt.of("Gestein (egal welches)", "Any stone"));
         GROUPS.put("#dirt", Txt.of("Erde (egal welche)", "Any dirt"));
         GROUPS.put("#crops", Txt.of("Feldfrucht (egal welche)", "Any crop"));
-        BLOCK_GROUPS.put(RIPE, Txt.of("Reife Pflanze (egal welche)", "Any ripe plant"));
+        BLOCK_GROUPS.put(RIPE, Txt.of("Reife Pflanzen", "Ripe plants"));
         ITEM_GROUPS.put("#pickaxes", Txt.of("Spitzhacke (egal welche)", "Any pickaxe"));
         ITEM_GROUPS.put("#axes", Txt.of("Axt (egal welche)", "Any axe"));
         ITEM_GROUPS.put("#shovels", Txt.of("Schaufel (egal welche)", "Any shovel"));

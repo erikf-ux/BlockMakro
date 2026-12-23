@@ -58,6 +58,9 @@ public final class SimGame implements GameApi {
     /** Ticks bis zum nächsten Biss, -1 heißt: hier ist kein Wasser. */
     public int biteAfter = 40;
     public int casts;
+    /** Pfeile, die mit ganz gespanntem Bogen geflogen sind. */
+    public int shots;
+    private int drawn;
     /** Angebote des Händlers: Ware, Menge, Preis-Item, Preis, wie oft noch. */
     public final List<Object[]> offers = new ArrayList<>();
     public boolean traderOpen;
@@ -162,11 +165,17 @@ public final class SimGame implements GameApi {
             bobber++;
         }
         pressDelay = Math.max(0, pressDelay - 1);
-        if (pressing && pressDelay == 0) {
+        if (pressing && pressDelay == 0 && using == 0) { // wie im Original kein neuer Klick, solange ein Item benutzt wird
             pressDelay = 4;
             use();
         }
-        if (useDown || pressing) {
+        if (using > 0 && inv[selected].id().equals("bow")) {
+            drawn++;
+            if (!useDown && !pressing) {
+                shots += drawn >= 20 ? 1 : 0;
+                using = 0;
+            }
+        } else if (useDown || pressing) {
             if (using > 0 && --using == 0) {
                 food = Math.min(20, food + 5);
                 take(selected, 1);
@@ -572,6 +581,11 @@ public final class SimGame implements GameApi {
                 }
                 bobber = -1;
             }
+            return;
+        }
+        if (inv[selected].id().equals("bow")) {
+            using = 1;
+            drawn = 0;
             return;
         }
         if (inv[selected].food() && food < 20) {

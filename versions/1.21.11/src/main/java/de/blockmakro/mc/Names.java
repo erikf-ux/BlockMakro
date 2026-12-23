@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -66,11 +68,18 @@ final class Names {
         });
     }
 
+    /** Tränke hießen sonst alle „Nicht braubarer Trank“, denn ihre Wirkung steht nicht in der Kennung. */
+    private static String display(Item item) {
+        ItemStack stack = new ItemStack(item);
+        return stack.has(DataComponents.POTION_CONTENTS) ? Component.translatable(item.getDescriptionId()).getString()
+                : stack.getHoverName().getString();
+    }
+
     /** Name in der Sprache des Spiels, sonst die Kennung selbst. */
     static String display(String id) {
         Item item = find(BuiltInRegistries.ITEM, id);
         if (item != null && item != Items.AIR) {
-            return new ItemStack(item).getHoverName().getString();
+            return display(item);
         }
         Block block = find(BuiltInRegistries.BLOCK, id);
         if (block != null) {
@@ -86,7 +95,7 @@ final class Names {
             case ITEMS -> {
                 for (Item i : BuiltInRegistries.ITEM) {
                     if (i != Items.AIR) {
-                        out.add(new Host.Entry(of(i), new ItemStack(i).getHoverName().getString()));
+                        out.add(new Host.Entry(of(i), display(i)));
                     }
                 }
             }

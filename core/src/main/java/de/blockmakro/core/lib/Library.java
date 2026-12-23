@@ -307,7 +307,7 @@ public final class Library {
                 .help("Läuft schneller, braucht aber mehr Hunger.", "Runs faster but makes you hungry sooner.")
                 .run(c -> hold(c, GameApi.Key.SPRINT));
         def("move.save", MOVE, STACK, "merke diesen Ort in {v}", "remember this place in {v}")
-                .in("v", Kind.VAR, "")
+                .in("v", Kind.VAR, "Ort 1")
                 .help("Speichert, wo du gerade stehst. Mit „laufe zum Ort“ kommst du zurück.",
                         "Stores where you are standing. “go to the place” brings you back.")
                 .run(c -> {
@@ -316,7 +316,7 @@ public final class Library {
                     return Flow.NEXT;
                 });
         def("move.toplace", MOVE, STACK, "laufe zum Ort {v}", "go to the place {v}").body(Body.TRAVEL)
-                .in("v", Kind.VAR, "")
+                .in("v", Kind.VAR, "Ort 1")
                 .help("Sucht selbst einen Weg zu einem Ort, den du dir vorher gemerkt hast.",
                         "Finds its own way to a place you remembered before.")
                 .run(c -> {
@@ -450,10 +450,10 @@ public final class Library {
 
     // ---------------------------------------------------------------- Aktionen
 
-    /** Handgriff, nach dem der Blick wieder stimmt, bei Dauerabbau und Dauerschlagen auch Neigung und Werkzeug. */
+    /** Handgriff, nach dem der Blick wieder stimmt, neben Dauerfunktionen auch Neigung und Werkzeug. */
     private static Flow hands(Ctx c, String where, Task task) {
-        boolean tool = c.engine.toggles.needsTool();
-        return c.task(tool || !where.equals("target") ? new Steady(c.engine, tool, tool, task) : task);
+        boolean beside = c.engine.toggles.any();
+        return c.task(beside || !where.equals("target") ? new Steady(c.engine, beside, c.engine.toggles.needsTool(), task) : task);
     }
 
     /** Größere Aufgabe, nach der die Figur wieder schaut wie vorher. */
@@ -502,12 +502,12 @@ public final class Library {
                 .in("block", Kind.BLOCK, "#logs").in("n", Kind.NUM, "16")
                 .help("Läuft zum nächsten passenden Block und baut ihn ab. Gibt es keinen, hält das Makro an.",
                         "Walks to the nearest matching block and mines it. If there is none, the macro stops.")
-                .run(c -> c.task(GoTo.block(c.id("block"), c.num("n"), true)));
+                .run(c -> hands(c, "target", GoTo.block(c.id("block"), c.num("n"), true)));
         def("act.collect", ACTION, STACK, "sammle Items im Umkreis {n} ein", "pick up items within {n}").easy().body(Body.ALL)
                 .in("n", Kind.NUM, "8")
                 .help("Läuft zu allen Items am Boden, das nächste zuerst. Was du nicht erreichen kannst, bleibt liegen.",
                         "Walks to every item on the ground, nearest first. Items out of reach are left alone.")
-                .run(c -> c.task(GoTo.collect(c.num("n"), Integer.MAX_VALUE)));
+                .run(c -> hands(c, "target", GoTo.collect(c.num("n"), Integer.MAX_VALUE)));
         def("act.minexyz", ACTION, STACK, "baue den Block bei x {x} y {y} z {z} ab", "mine the block at x {x} y {y} z {z}").body(Body.ALL)
                 .in("x", Kind.NUM, "0").in("y", Kind.NUM, "64").in("z", Kind.NUM, "0")
                 .help("Baut genau diesen Block ab. Er muss in Reichweite sein.", "Mines exactly this block. It must be within reach.")
@@ -533,7 +533,7 @@ public final class Library {
                         "Holds the right mouse button, for example to draw a bow.")
                 .run(c -> c.task(Use.holdFor(c.real("n"))));
         def("act.useitem", ACTION, STACK, "benutze {item} einmal", "use {item} once").body(Body.HANDS)
-                .in("item", Kind.ITEM, "potion")
+                .in("item", Kind.ITEM, "ender_pearl")
                 .help("Nimmt das Item und klickt einmal rechts. Tränke und Essen werden ganz verbraucht, ein Bogen schießt.",
                         "Takes the item and right-clicks once. Potions and food are used up completely, a bow shoots.")
                 .run(c -> hands(c, "target", Use.item(c.id("item"))));
@@ -575,7 +575,7 @@ public final class Library {
                 .run(c -> job(c, Build.bridge(c.integer("n"), c.id("item"))));
         def("act.area", ACTION, STACK, "baue alles zwischen Ort {a} und Ort {b} ab, {n} Blöcke tief",
                 "mine everything between place {a} and place {b}, {n} blocks deep").body(Body.ALL)
-                .in("a", Kind.VAR, "").in("b", Kind.VAR, "").in("n", Kind.NUM, "3")
+                .in("a", Kind.VAR, "Ort 1").in("b", Kind.VAR, "Ort 2").in("n", Kind.NUM, "3")
                 .help("Gräbt den ganzen Bereich von oben nach unten aus, immer mit dem besten Werkzeug. Merke dir vorher zwei gegenüberliegende "
                         + "Ecken als Orte. Die Tiefe zählt ab dem unteren Ort. Blöcke neben Lava bleiben stehen.",
                         "Digs out the whole area from top to bottom, always with the best tool. Remember two opposite corners as places "
@@ -657,7 +657,12 @@ public final class Library {
                 .in("item", Kind.ITEM, "shield")
                 .help("Tauscht das Item in die zweite Hand, zum Beispiel einen Schild, Fackeln oder ein Totem.",
                         "Swaps the item into your off hand, for example a shield, torches or a totem.")
-                .run(c -> c.task(Gear.offhand(c.id("item"))));
+                .run(c -> c.task(Gear.moveTo(c.id("item"), Gear.OFFHAND)));
+        def("inv.arrange", INVENTORY, STACK, "lege {item} auf Platz {n} der Schnellleiste", "move {item} to hotbar slot {n}").body(Body.HANDS)
+                .in("item", Kind.ITEM, "torch").in("n", Kind.NUM, "2")
+                .help("Tauscht das Item an diesen Platz, ohne es in die Hand zu nehmen. Gut zum Einrichten am Anfang.",
+                        "Swaps the item to this slot without holding it. Useful for setting up at the start.")
+                .run(c -> c.task(Gear.moveTo(c.id("item"), Math.max(1, Math.min(9, c.integer("n"))) - 1)));
         def("inv.wear", INVENTORY, STACK, "ziehe {item} an", "put on {item}").body(Body.HANDS)
                 .in("item", Kind.ITEM, "elytra")
                 .help("Zieht dieses Rüstungsteil an. Was du vorher anhattest, kommt ins Inventar.",
@@ -770,7 +775,7 @@ public final class Library {
                     return Flow.BRANCH_0;
                 });
         def("ctl.foreach", CONTROL, STACK, "für jeden Eintrag {v} aus {l}", "for each entry {v} of {l}")
-                .in("v", Kind.VAR, "").in("l", Kind.LIST, "").loop()
+                .in("v", Kind.VAR, "Eintrag").in("l", Kind.LIST, "Liste 1").loop()
                 .help("Geht die Liste der Reihe nach durch. Gut für eine Runde über mehrere gemerkte Orte.",
                         "Goes through the list one by one. Useful for a round trip over several remembered places.")
                 .run(c -> {
@@ -898,7 +903,7 @@ public final class Library {
                         "Your position as x y z in one value. Use it to remember places in variables and lists.")
                 .get(c -> here(c.game));
         def("sen.placedist", SENSE, REPORTER, "Entfernung zum Ort {v}", "distance to the place {v}")
-                .in("v", Kind.VAR, "")
+                .in("v", Kind.VAR, "Ort 1")
                 .help("Abstand zu einem gemerkten Ort in Blöcken, Luftlinie.", "Distance to a remembered place in blocks, as the crow flies.")
                 .get(c -> {
                     int[] p = place(c, "v");

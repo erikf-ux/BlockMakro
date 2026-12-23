@@ -306,14 +306,76 @@ public class MotionTest {
 
     @Test
     public void mousePausesWhileTheViewSwings() {
-        // Fackeln zerfallen sofort. Beim schnellen Umdrehen darf keine davon abgebaut werden.
-        g.give(0, "iron_pickaxe", 1);
-        for (int[] p : new int[][] {{1, 1}, {1, 0}, {1, -1}, {-1, 1}, {-1, 0}, {-1, -1}}) {
-            g.set(p[0], 64, p[1], "torch");
+        // Fackeln zerfallen sofort. Beim Umdrehen streift der Blick links und rechts eine.
+        for (int seed = 0; seed < 10; seed++) {
+            fresh(seed);
+            g.give(0, "iron_pickaxe", 1);
+            g.set(1, 64, 0, "torch");
+            g.set(-1, 64, 0, "torch");
+            k.start(k.b("nat.speed", "a", 100, "b", 200), k.b("nat.offset", "a", 0, "b", 0), k.b("move.angle", "yaw", 0, "pitch", 50),
+                    k.b("act.keepmine", "on", "on"), k.in(k.b("ctl.repeat", "n", 10), k.b("move.turn", "dir", "right", "n", 180)),
+                    k.b("act.keepmine", "on", "off")).run(1500);
+            assertEquals("Fertig.", k.engine.notice().text().de());
+            assertEquals("torch", g.id(1, 64, 0));
+            assertEquals("torch", g.id(-1, 64, 0));
         }
-        k.start(k.b("move.angle", "yaw", 0, "pitch", 45), k.b("act.keepmine", "on", "on"),
-                k.in(k.b("ctl.repeat", "n", 6), k.b("move.turn", "dir", "right", "n", 180))).run(300);
-        assertEquals("nur der Boden vorn und hinten", 0, java.util.Arrays.stream(g.inv).filter(i -> i.id().equals("torch")).count());
+    }
+
+    @Test
+    public void eatingStopsTheWalkOnlyWhileMining() {
+        for (boolean mining : new boolean[] {true, false}) {
+            fresh(1);
+            g.food = 10;
+            g.give(0, "iron_pickaxe", 1);
+            g.give(1, "bread", 3);
+            g.fill(-2, 65, 1, 30, 65, 1, "stone");
+            k.start(k.b("act.keepmine", "on", mining ? "on" : "off"), k.b("move.keep", "dir", "left", "on", "on"), k.b("ctl.wait", "n", 3),
+                    k.b("act.eat")).run(65);
+            double x = g.px;
+            k.more(25);
+            assertTrue("isst gerade", g.using());
+            assertEquals("mit Dauerabbau bleibt sie dabei stehen, sonst fehlte dort ein Block", mining, g.px - x < 0.4);
+            k.more(200);
+            assertNull(k.error());
+            for (int i = 0; mining && i < (int) Math.floor(g.px); i++) {
+                assertEquals("air", g.id(i, 65, 1));
+            }
+        }
+    }
+
+    /** Das Fadenkreuz liegt knapp neben der Kante zum nächsten Block. Trotzdem bleibt der Blick auf dem harten Stein. */
+    @Test
+    public void naturalDriftStaysOnTheBlockBeingMined() {
+        for (int seed = 0; seed < 25; seed++) {
+            fresh(seed);
+            g.give(0, "iron_pickaxe", 1);
+            g.set(0, 65, 1, "obsidian");
+            g.set(1, 65, 1, "stone");
+            g.yaw = -43.8f;
+            k.start(k.b("nat.on", "on", "on"), k.b("act.keepmine", "on", "on"));
+            k.engine.start(k.project);
+            Set<Float> views = new HashSet<>();
+            while (g.id(0, 65, 1).equals("obsidian")) {
+                k.more(1);
+                views.add(g.yaw);
+                assertTrue("der Abbau begann von vorn", g.ticks < 270);
+            }
+            assertEquals("stone", g.id(1, 65, 1));
+            assertTrue("aber ganz still hält er nicht: " + views.size(), views.size() > 8);
+        }
+    }
+
+    @Test
+    public void naturalAimEndsInsideTheBlockNotAtItsEdge() {
+        double sum = 0;
+        for (int seed = 0; seed < 60; seed++) {
+            fresh(seed);
+            g.set(1, 65, 0, "obsidian");
+            k.start(k.b("nat.on", "on", "on"), k.b("act.minexyz", "x", 1, "y", 65, "z", 0)).run(60);
+            assertNull(k.error());
+            sum += Math.abs(g.yaw + 90);
+        }
+        assertTrue("im Mittel " + sum / 60 + " Grad neben der Mitte, der Rand liegt bei 45", sum / 60 < 24);
     }
 
     @Test
@@ -583,6 +645,23 @@ public class MotionTest {
                 }
             }
         }
+    }
+
+    /** Mit sehr langsamem Drehtempo dauert jede Ecke Sekunden. Das darf die Wegsuche nicht für Feststecken halten. */
+    @Test
+    public void findsItsWayEvenWhenTurningVerySlowly() {
+        for (int i = 0; i < 16; i++) {
+            g.fill(-4, 64, 3 + 2 * i, 4, 66, 3 + 2 * i, "stone");
+            g.fill(i % 2 == 0 ? 4 : -4, 64, 3 + 2 * i, i % 2 == 0 ? 4 : -4, 66, 3 + 2 * i, "air");
+        }
+        g.fill(-5, 64, -3, -5, 66, 40, "stone");
+        g.fill(5, 64, -3, 5, 66, 40, "stone");
+        g.fill(-5, 64, -3, 5, 66, -3, "stone"); // sonst ginge es außen herum
+        k.start(k.b("nat.speed", "a", 20, "b", 25), k.b("move.goto", "x", 0, "y", 64, "z", 36)).run(20000);
+        assertNull(k.error());
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals(36, (int) Math.floor(g.pz));
+        assertEquals(0, (int) Math.floor(g.px));
     }
 
     @Test

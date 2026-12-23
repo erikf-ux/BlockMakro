@@ -289,6 +289,9 @@ public final class Use {
                     } else {
                         limit = AIMED.contains(held.id()) ? 28 : limit;
                         g.use();
+                        if (g.using()) {
+                            g.holdUse(true); // sonst lässt das Spiel einen Bogen sofort wieder los
+                        }
                     }
                     return false;
                 }

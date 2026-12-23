@@ -384,6 +384,23 @@ public class JobTest {
     }
 
     @Test
+    public void hotbarIsArrangedWithoutChangingTheHand() {
+        g.give(0, "iron_pickaxe", 1);
+        g.give(3, "bread", 5);
+        g.give(20, "torch", 12);
+        k.start(k.b("inv.arrange", "item", "torch", "n", 4), k.b("inv.arrange", "item", "iron_pickaxe", "n", 2),
+                k.b("inv.arrange", "item", "bread", "n", 99)).run(100);
+        assertNull(k.error());
+        assertEquals("torch", g.inv[3].id());
+        assertEquals("iron_pickaxe", g.inv[1].id());
+        assertEquals("größer als 9 heißt 9", "bread", g.inv[8].id());
+        assertEquals(0, g.selected);
+        k.project.scripts.clear();
+        k.start(k.b("inv.arrange", "item", "diamond", "n", 1)).run(100);
+        assertEquals("Nicht im Inventar: diamond", k.error());
+    }
+
+    @Test
     public void restocksAndStowsWithinLimits() {
         g.chestOpen = true;
         for (int i = 0; i < 5; i++) {
@@ -435,6 +452,35 @@ public class JobTest {
         k.project.scripts.clear();
         k.start(k.b("move.angle", "yaw", 0, "pitch", 30), k.b("act.useitem", "item", "stone")).run(100);
         assertEquals("nur ein Klick", 1, Hands.count(g, "stone"));
+    }
+
+    @Test
+    public void bowIsDrawnAndReleased() {
+        g.give(6, "bow", 1);
+        int ticks = k.start(k.b("act.useitem", "item", "bow")).run(100);
+        g.physics();
+        assertNull(k.error());
+        assertEquals("ein voll gespannter Schuss", 1, g.shots);
+        assertTrue("" + ticks, ticks > 20 && ticks < 40);
+        k.project.scripts.clear();
+        k.start(k.b("inv.hold", "item", "bow"), k.b("act.hold", "n", 1.5)).run(100);
+        g.physics();
+        assertEquals("auch von Hand gehalten", 2, g.shots);
+    }
+
+    /** Neben dem Dauerlauf muss der Blick nach dem Einsammeln wieder stimmen, sonst liefe die Figur woandershin. */
+    @Test
+    public void collectingBesideAToggleRestoresTheView() {
+        for (String mob : List.of("a", "b")) {
+            g.mobs.add(new Mob("wheat", Mob.Type.ITEM, mob.equals("a") ? 3.5 : -2.5, 64, -3.5, 0.25, 0, mob));
+        }
+        k.start(k.b("move.angle", "yaw", 0, "pitch", 40), k.b("move.keep", "dir", "left", "on", "on"), k.b("act.collect", "n", 8),
+                k.b("ctl.wait", "n", 1)).run(400);
+        assertNull(k.error());
+        assertEquals(2, Hands.count(g, "wheat"));
+        assertEquals(0, Head.wrap(g.yaw), 0.01);
+        assertEquals(40, g.pitch, 0.01);
+        assertTrue("läuft wieder nach links", g.pressed.contains(de.blockmakro.core.game.GameApi.Key.LEFT));
     }
 
     @Test
@@ -551,6 +597,24 @@ public class JobTest {
         }
         assertTrue("" + gaps, gaps.stream().allMatch(d -> d >= 10 && d <= 30));
         assertTrue(gaps.stream().distinct().count() > 8);
+    }
+
+    /** Sonst würde jeden Tick neu gewürfelt, und das Ereignis käme fast immer schon beim größten Wert. */
+    @Test
+    public void eventLimitIsRolledOnceNotEveryTick() {
+        double sum = 0;
+        for (int seed = 0; seed < 60; seed++) {
+            fresh(seed);
+            k.script(k.b("event.health", "n", "4 bis 16"), k.b("var.change", "v", "n", "x", 1));
+            k.engine.start(k.project);
+            while (Values.num(k.engine.var("n")) == 0) {
+                k.more(20);
+                g.health -= 0.5;
+                assertTrue(g.health > 1);
+            }
+            sum += g.health;
+        }
+        assertEquals("im Mittel in der Mitte", 9.5, sum / 60, 1.2);
     }
 
     @Test

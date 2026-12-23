@@ -6,7 +6,7 @@ Makros für Minecraft aus bunten Blöcken bauen, so wie in Scratch: laufen, abba
 
 1. [Fabric Loader](https://fabricmc.net/use/installer/) für Minecraft **1.21.11** installieren.
 2. [Fabric API](https://modrinth.com/mod/fabric-api) für 1.21.11 herunterladen.
-3. Die Fabric API und `blockmakro-1.1.0-mc1.21.11.jar` in den Ordner `mods` legen.
+3. Die Fabric API und `blockmakro-1.2.0-mc1.21.11.jar` in den Ordner `mods` legen.
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
    - Linux: `~/.minecraft/mods`
@@ -31,15 +31,62 @@ Makros für Minecraft aus bunten Blöcken bauen, so wie in Scratch: laufen, abba
 5. Aus „Bewegung“ den Block „gehe vorwärts 1 Blöcke“ in die Schleife legen.
 6. Auf „Start“ klicken. Deine Figur läuft, bis etwas im Weg ist.
 
-Fertige Beispiele findest du im Editor unter „?“: Stripmine, Weizenfarm, Baumfäller, Treppe nach unten, Aufpasser und Bruchstein-Generator.
+Fertige Beispiele findest du im Editor unter „?“: Stripmine, Weizenfarm, Baumfäller, Treppe nach unten, Aufpasser, Bruchstein-Generator, Seitwärts ernten, Angler, Monsterfarm und Grube ausheben.
 
-## Dauerabbau (Toggle Mine)
+## Dauerfunktionen
 
-Der Block „Dauerabbau an für alles“ aus „Aktionen“ hält die linke Maustaste für dich gedrückt. Abgebaut wird, was im Fadenkreuz ist, mit normaler Geschwindigkeit und Reichweite. Er bleibt an, auch wenn das Skript zu Ende ist, bis du ihn ausschaltest oder das Makro stoppst.
+Diese Blöcke halten eine Taste für dich gedrückt, während andere Blöcke weiterarbeiten. Jeder lässt sich an-, aus- und umschalten. Sie bleiben an, auch wenn das Skript zu Ende ist, bis du sie ausschaltest oder das Makro stoppst.
 
-- **Mit einer Taste umschalten:** „wenn Taste R gedrückt wird“ und darunter „Dauerabbau umschalten“. Das Makro muss dafür laufen.
-- **Nur einen Block abbauen:** Statt „alles“ zum Beispiel „Bruchstein“ wählen. Dann bleibt die Wand dahinter stehen.
-- **Nebenbei anderes tun:** Beim Platzieren, Essen, Kämpfen und an der Truhe macht er Pause. Danach geht es mit demselben Werkzeug an derselben Stelle weiter.
+| Block | Wirkung |
+| --- | --- |
+| Dauerlauf nach links an | läuft in eine von acht Richtungen, dein Blick bleibt, wo er ist |
+| Dauerabbau an für alles | baut ab, was im Fadenkreuz ist, mit normaler Geschwindigkeit und Reichweite |
+| Dauerschlagen an auf Monster | schlägt zu, sobald so ein Mob im Fadenkreuz und die Waffe ausgeholt ist, nie auf Spieler |
+| Dauer-Rechtsklick an | hält die rechte Maustaste, zum Beispiel zum Säen beim Laufen |
+| Dauerspringen an | hält die Sprungtaste |
+
+- **Mit einer Taste umschalten:** „wenn Taste R gedrückt wird“ und darunter zum Beispiel „Dauerlauf vorwärts umschalten“. Das Makro muss dafür laufen.
+- **Nebenbei anderes tun:** Beim Platzieren, Essen und an der Truhe machen sie Pause. Danach geht es mit demselben Werkzeug an derselben Stelle weiter.
+- **Neue Richtung:** Ein zweiter Dauerlauf ersetzt den ersten. „In die Gegenrichtung“ dreht ihn um.
+
+### Nach vorne schauen, seitwärts laufen, weiter abbauen
+
+1. „Dauerabbau an für alles“ und darunter „Dauerlauf nach links an“.
+2. Die Figur schaut weiter nach vorne und geht erst weiter, wenn der Block vor ihr ganz abgebaut ist. So bleibt nichts stehen.
+3. Am Ende der Reihe hilft „wenn ich 1 Sekunden feststecke“ mit „Dauerlauf in die Gegenrichtung an“.
+
+Für Felder gibt es bei Dauerabbau die Auswahl „Reife Pflanzen“, dann bleibt Unreifes stehen. Das Beispiel „Seitwärts ernten“ zeigt alles zusammen.
+
+## Werte von/bis
+
+In jedes Zahlenfeld passt auch ein Bereich: Tippe `2 bis 5` oder kurz `2-5`. Der Block nimmt dann jedes Mal einen zufälligen Wert dazwischen. Bei Anzahlen sind es ganze Zahlen, bei Sekunden und Grad auch alles dazwischen. Fertige Blöcke dafür sind „warte 0,5 bis 2 Sekunden“, „gehe vorwärts 1 bis 3 Blöcke“ und „drehe dich nach rechts um 85 bis 95 Grad“.
+
+## Natürliche Bewegungen
+
+„natürlich bewegen an“ macht die Figur weniger roboterhaft:
+
+- Drehungen beschleunigen und bremsen weich, sind mal schneller und mal langsamer und enden nicht immer auf demselben Grad.
+- Der Blick wandert beim Laufen und Abbauen ein wenig, bleibt aber auf demselben Block.
+- Beim Abbauen und Platzieren zielt sie nicht immer genau auf die Mitte.
+- Vor jedem Schritt zögert sie kurz.
+
+Kleine Abweichungen gleicht die Figur aus. Sie kommt also auch nach vielen Drehungen und langen Wegen richtig an. In der Kategorie „Natürlich“ stellst du Drehtempo, Abweichung, Zögern und kurze Pausen beim Laufen mit eigenen Werten von/bis ein.
+
+Das ist nur für das Aussehen gedacht. Auf Servern, die Makros verbieten, bleiben sie auch damit verboten.
+
+## Große Aufgaben in einem Block
+
+| Block | Was er macht |
+| --- | --- |
+| ernte und säe im Umkreis 8 | erntet alles Reife, sät neu und sammelt ein |
+| angle einmal | auswerfen, auf den Biss warten, einholen |
+| baue 5 Blöcke nach oben | Turm unter dir bauen |
+| baue 10 Blöcke Brücke | schleichend über einen Abgrund bauen |
+| baue alles zwischen Ort 1 und Ort 2 ab | einen Bereich ausheben, immer mit dem besten Werkzeug |
+| tausche beim Händler Angebot 1, so oft es geht | handeln, nach „klicke rechts auf Dorfbewohner“ |
+| ziehe die beste Rüstung an | vergleicht alles im Inventar |
+
+**Orte merken:** „merke diesen Ort in Ort 1“ speichert, wo du stehst. „laufe zum Ort Ort 1“ bringt dich zurück, und mit „für jeden Eintrag“ läufst du eine ganze Liste von Orten ab.
 
 ## Haltbarkeit prüfen
 
@@ -58,7 +105,8 @@ Statt „in der Hand“ gehen auch die zweite Hand, jedes Rüstungsteil und die 
 - **Nur normale Eingaben:** kein Teleport, kein Sofortabbau, keine größere Reichweite.
 - **Fremde Server:** Dort sind Makros gesperrt, weil viele Server sie verbieten. Im Editor kannst du sie für einen Server freischalten, wenn die Regeln es erlauben.
 - **Pause beim Bauen:** Im Einzelspieler steht die Welt still, solange der Editor offen ist und kein Makro läuft.
-- **Automatischer Stopp:** beim Tod, beim Wechsel der Welt und wenn die Verbindung abbricht.
+- **Automatischer Stopp:** beim Tod, beim Wechsel der Welt und wenn die Verbindung abbricht. Mit „verlasse die Welt“ kann ein Makro auch selbst gehen, zum Beispiel bei wenig Leben.
+- **Chat:** „wenn im Chat … steht“ reagiert auf andere Spieler und auf das Spiel, nicht auf dich selbst.
 - **Blickrichtung:** Nach „baue den Block links ab“ schaut die Figur wieder geradeaus.
 - **Einsteiger oder alle Blöcke:** Der Knopf oben rechts wechselt zwischen den wichtigsten und allen Blöcken.
 

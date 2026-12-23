@@ -12,7 +12,7 @@ import de.blockmakro.core.run.Task;
 
 /** Rüstung anziehen und Items in die zweite Hand nehmen. */
 public final class Gear {
-    private static final int OFFHAND = 40;
+    public static final int OFFHAND = 40;
 
     private Gear() {
     }
@@ -21,8 +21,12 @@ public final class Gear {
         return new MacroError(Txt.of("Nicht im Inventar: {0}", "Not in your inventory: {0}").with(Hands.label(g, pattern)));
     }
 
-    /** Tauscht ein Item mit der zweiten Hand. */
-    public static Task offhand(String pattern) {
+    /**
+     * Tauscht ein Item an einen festen Platz.
+     *
+     * @param to Platz in der Schnellleiste oder {@link #OFFHAND}
+     */
+    public static Task moveTo(String pattern, int to) {
         return new Task() {
             private int wait;
             private int tries;
@@ -30,8 +34,8 @@ public final class Gear {
             @Override
             public boolean tick(Ctx c) {
                 GameApi g = c.game;
-                Item held = g.item(OFFHAND);
-                if (!held.empty() && Ids.matches(pattern, held.id())) {
+                Item there = g.item(to);
+                if (!there.empty() && Ids.matches(pattern, there.id())) {
                     return true;
                 }
                 if (wait-- > 0) {
@@ -42,9 +46,9 @@ public final class Gear {
                     throw missing(g, pattern);
                 }
                 if (++tries > 4) {
-                    throw new MacroError("Das Tauschen mit der zweiten Hand hat nicht geklappt.", "Swapping with the off hand did not work.");
+                    throw new MacroError("Das Tauschen im Inventar hat nicht geklappt.", "Swapping in the inventory did not work.");
                 }
-                g.swap(slot, OFFHAND);
+                g.swap(slot, to);
                 wait = 10;
                 return false;
             }
