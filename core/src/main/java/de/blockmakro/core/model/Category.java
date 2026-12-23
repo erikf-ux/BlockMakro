@@ -6,6 +6,7 @@ import de.blockmakro.core.Txt;
 public enum Category {
     EVENTS("Ereignisse", "Events", 0xFFA86C08),
     MOVE("Bewegung", "Movement", 0xFF2F6FDE),
+    NATURAL("Natürlich", "Natural", 0xFF6B7A12),
     ACTION("Aktionen", "Actions", 0xFF7C4DDB),
     INVENTORY("Inventar", "Inventory", 0xFF8F5B34),
     CONTROL("Steuerung", "Control", 0xFFC65D0E),

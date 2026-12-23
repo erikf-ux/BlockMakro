@@ -2,6 +2,7 @@ package de.blockmakro.core.act;
 
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Hit;
+import de.blockmakro.core.run.Engine;
 import de.blockmakro.core.run.MacroError;
 
 /** Blickrichtung, Himmelsrichtungen und Ortsangaben wie "vorne" oder "unter mir". */
@@ -9,20 +10,17 @@ public final class View {
     /** Süden, Westen, Norden, Osten: die Reihenfolge, in der Minecraft den Drehwinkel zählt. */
     public static final int[] DX = {0, -1, 0, 1};
     public static final int[] DZ = {1, 0, -1, 0};
-    /** Schnellste Drehung je Tick in Grad. */
-    private static final double MAX_TURN = 32;
 
     private View() {
     }
 
-    public static double wrap(double degrees) {
-        double d = (degrees + 180) % 360;
-        return (d < 0 ? d + 360 : d) - 180;
-    }
-
     /** Himmelsrichtung, in die der Spieler am ehesten schaut, als Index für DX und DZ. */
     public static int facing(GameApi g) {
-        return Math.floorMod((int) Math.floor(g.yaw() / 90.0 + 0.5), 4);
+        return facing(g.yaw());
+    }
+
+    static int facing(double yaw) {
+        return Math.floorMod((int) Math.floor(yaw / 90.0 + 0.5), 4);
     }
 
     public static int facingIndex(String name) {
@@ -88,27 +86,10 @@ public final class View {
         return new double[] {yaw, -Math.toDegrees(Math.atan2(dy, flat))};
     }
 
-    /**
-     * Dreht ein Stück weiter in Richtung Ziel, zügig, aber sichtbar.
-     *
-     * @return true, sobald der Blick genau stimmt
-     */
-    public static boolean turn(GameApi g, double yaw, double pitch) {
-        double dy = wrap(yaw - g.yaw());
-        double dp = Math.max(-90, Math.min(90, pitch)) - g.pitch();
-        double size = Math.max(Math.abs(dy), Math.abs(dp));
-        if (size < 0.05) {
-            return true;
-        }
-        double step = Math.min(size, Math.max(8, Math.min(MAX_TURN, size * 0.6)));
-        double part = step / size;
-        g.look((float) (g.yaw() + dy * part), (float) (g.pitch() + dp * part));
-        return part >= 1;
-    }
-
-    public static boolean turnTo(GameApi g, double[] point) {
-        double[] a = angles(g, point[0], point[1], point[2]);
-        return turn(g, a[0], a[1]);
+    /** Dreht ein Stück weiter zu einem Punkt. Liefert true, sobald der Blick genau darauf zeigt. */
+    public static boolean aim(Engine e, double[] point) {
+        double[] a = angles(e.game, point[0], point[1], point[2]);
+        return e.head.aim(a[0], a[1]);
     }
 
     /** Abstand vom Auge zur nächsten Stelle eines Blocks. */

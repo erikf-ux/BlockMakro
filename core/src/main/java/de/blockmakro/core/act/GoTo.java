@@ -1,6 +1,5 @@
 package de.blockmakro.core.act;
 
-import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.BlockInfo;
@@ -8,6 +7,7 @@ import de.blockmakro.core.game.GameApi.Key;
 import de.blockmakro.core.game.GameApi.Mob;
 import de.blockmakro.core.run.Ctx;
 import de.blockmakro.core.run.Engine;
+import de.blockmakro.core.run.Head;
 import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Task;
 import java.util.ArrayList;
@@ -24,7 +24,7 @@ public final class GoTo implements Task {
     private static final int MAX_TARGETS = 150;
 
     /** Es gibt keinen Weg zum Ziel. */
-    private static final class NoWay extends MacroError {
+    static final class NoWay extends MacroError {
         NoWay(String de, String en) {
             super(de, en);
         }
@@ -41,6 +41,7 @@ public final class GoTo implements Task {
     private int stuck;
     private int plans;
     private double best = Double.MAX_VALUE;
+    private double yaw = Double.NaN;
     private Walk.Straight end;
 
     private GoTo(PathFinder.Goal goal, boolean exact, int maxNodes) {
@@ -51,6 +52,21 @@ public final class GoTo implements Task {
 
     public static Task position(int x, int y, int z) {
         return new GoTo(PathFinder.exactly(x, y, z), true, MAX_NODES);
+    }
+
+    /** Läuft auf oder direkt neben diesen Block. */
+    static Task beside(int[] p) {
+        return new GoTo(PathFinder.near(p[0] + 0.5, p[1], p[2] + 0.5, 1.2), false, MAX_NODES);
+    }
+
+    /** So weit weg darf ein Block nach dem Hinlaufen noch sein. */
+    static double reach(GameApi g) {
+        return Math.min(4.2, g.reach() - 0.3);
+    }
+
+    /** Läuft so weit, bis einer dieser Blöcke in Reichweite ist. Sie sind nach Entfernung sortiert. */
+    static Task toReach(GameApi g, List<int[]> targets) {
+        return new GoTo(PathFinder.reach(targets.subList(0, Math.min(MAX_TARGETS, targets.size())), reach(g)), false, MAX_NODES);
     }
 
     @Override
@@ -72,7 +88,7 @@ public final class GoTo implements Task {
                 return true;
             }
             PathFinder.Node last = path.get(path.size() - 1);
-            end = new Walk.Straight(last.x + 0.5, last.z + 0.5, 0.15);
+            end = new Walk.Straight(last.x + 0.5 + Walk.stray(c.engine), last.z + 0.5 + Walk.stray(c.engine), Walk.STOP);
             return false;
         }
         follow(g, c.engine);
@@ -119,22 +135,23 @@ public final class GoTo implements Task {
             best = Double.MAX_VALUE;
             return;
         }
+        // Auf gerader Strecke weiter vorausschauen, dann läuft die Figur ruhiger.
+        PathFinder.Node ahead = path.get(straightEnd());
+        if (Double.isNaN(yaw) || distance >= 0.15 || ahead != n) {
+            yaw = Math.toDegrees(Math.atan2(-(ahead.x + 0.5 - g.x()), ahead.z + 0.5 - g.z()));
+        }
+        e.head.turn(yaw, 12);
+        double off = Math.abs(Head.wrap(yaw - g.yaw()));
+        if (off < e.head.aside()) {
+            e.hold(Key.FORWARD);
+        }
         if (distance < best - 0.05) {
             best = distance;
             stuck = 0;
-        } else if (++stuck > 45) {
+        } else if (off < e.head.aside() && ++stuck > 45) {
             path = null;
             finder = null;
             return;
-        }
-        // Auf gerader Strecke weiter vorausschauen, dann läuft die Figur ruhiger.
-        PathFinder.Node ahead = path.get(straightEnd());
-        double yaw = distance < 0.15 && ahead == n ? g.yaw()
-                : Math.toDegrees(Math.atan2(-(ahead.x + 0.5 - g.x()), ahead.z + 0.5 - g.z()));
-        View.turn(g, yaw, 12);
-        double off = Math.abs(View.wrap(yaw - g.yaw()));
-        if (off < 45) {
-            e.hold(Key.FORWARD);
         }
         if (g.inWater() || climb > 0.6 && distance < 1.35 && g.onGround() && off < 30) {
             e.hold(Key.JUMP);
@@ -166,7 +183,7 @@ public final class GoTo implements Task {
         private final int height;
         private final int[] center;
         private int index;
-        private final List<int[]> found = new ArrayList<>();
+        final List<int[]> found = new ArrayList<>();
 
         Search(GameApi g, String pattern, double radius) {
             this.pattern = pattern;
@@ -184,7 +201,7 @@ public final class GoTo implements Task {
                 int z = center[2] - radius + index / width % width;
                 int y = center[1] - height + index / width / width;
                 BlockInfo b = g.block(x, y, z);
-                if (!b.air() && Ids.matches(pattern, b.id())) {
+                if (!b.air() && b.matches(pattern)) {
                     found.add(new int[] {x, y, z});
                 }
             }
@@ -209,6 +226,7 @@ public final class GoTo implements Task {
             private Search search;
             private Task walk;
             private Dig digging;
+            private double[] look;
             private boolean arrived;
 
             @Override
@@ -231,8 +249,7 @@ public final class GoTo implements Task {
                     if (reachable(g) != null) {
                         arrived = true;
                     }
-                    List<int[]> nearest = search.found.subList(0, Math.min(MAX_TARGETS, search.found.size()));
-                    walk = new GoTo(PathFinder.reach(nearest, Math.min(4.2, g.reach() - 0.3)), false, MAX_NODES);
+                    walk = toReach(g, search.found);
                 }
                 try {
                     if (!arrived && !walk.tick(c)) {
@@ -245,7 +262,10 @@ public final class GoTo implements Task {
                 arrived = true;
                 int[] p = reachable(g);
                 if (!dig) {
-                    return p == null || View.turnTo(g, new double[] {p[0] + 0.5, p[1] + 0.5, p[2] + 0.5});
+                    if (p != null && look == null) {
+                        look = Dig.aim(c.engine, p);
+                    }
+                    return look == null || View.aim(c.engine, look);
                 }
                 if (p == null) {
                     p = closest(g);

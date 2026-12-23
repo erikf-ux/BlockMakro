@@ -1,5 +1,6 @@
 package de.blockmakro.core.game;
 
+import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import java.util.List;
 
@@ -44,6 +45,11 @@ public interface GameApi {
         public boolean ripe() {
             return maxAge >= 0 && age >= maxAge;
         }
+
+        /** Passt der Block zu einer Kennung oder Gruppe aus der Auswahl? */
+        public boolean matches(String pattern) {
+            return pattern.equals(Ids.RIPE) ? ripe() && Ids.crop(id) : Ids.matches(pattern, id);
+        }
     }
 
     /** Item in einem Inventarplatz. */
@@ -84,6 +90,12 @@ public interface GameApi {
 
     enum Craft { OK, NO_RECIPE, NEED_TABLE, MISSING }
 
+    enum Trade { OK, NOT_OPEN, NO_OFFER, SOLD_OUT, MISSING }
+
+    /** Rüstungsteil: Platz am Körper (36 Füße bis 39 Kopf) und wie gut es schützt. */
+    record Armor(int slot, double points) {
+    }
+
     // ---------------------------------------------------------------- Spieler
 
     /** Ist man in einer Welt und am Leben? */
@@ -114,6 +126,9 @@ public interface GameApi {
     /** health, food, level, air oder armor. */
     double stat(String name);
 
+    /** Trifft das gerade zu? water, diving, ground, sneak, sprint, fire, ride oder sleep. */
+    boolean is(String state);
+
     /**
      * Drückt eine Bewegungstaste oder lässt sie los. Losgelassen werden nur Tasten, die das Makro
      * gedrückt hat, der Spieler kann also nebenher selbst steuern. Geht auch ohne Welt.
@@ -133,6 +148,12 @@ public interface GameApi {
     int dayTime();
 
     boolean raining();
+
+    /** Kennung der Dimension, zum Beispiel overworld oder the_nether. */
+    String dimension();
+
+    /** Trennt die Verbindung oder schließt die Einzelspielerwelt, wie über das Pausenmenü. */
+    void leave();
 
     /** Mobs, Spieler und Items im Umkreis, nächste zuerst. */
     List<Mob> mobs(double radius);
@@ -154,10 +175,22 @@ public interface GameApi {
     /** Ein Rechtsklick. */
     void use();
 
-    /** Hält die rechte Maustaste, zum Beispiel zum Essen. Loslassen geht auch ohne Welt. */
+    /**
+     * Benutzt das Item in der Hand, zum Beispiel zum Essen, und hält dafür die rechte Maustaste. Der Block
+     * im Fadenkreuz bleibt dabei unberührt. Loslassen geht auch ohne Welt.
+     */
     void holdUse(boolean down);
 
     boolean using();
+
+    /**
+     * Hält die rechte Maustaste genau wie ein Spieler. Das klickt fünfmal je Sekunde auf das, was im
+     * Fadenkreuz ist. Loslassen geht auch ohne Welt.
+     */
+    void pressUse(boolean down);
+
+    /** Angelschnur: -1 nicht ausgeworfen, 0 wartet, 1 etwas hat angebissen. */
+    int bobber();
 
     /** Schlägt zu, wie ein Linksklick. */
     void hit();
@@ -174,8 +207,11 @@ public interface GameApi {
 
     void slot(int hotbar);
 
-    /** Tauscht einen Platz mit einem Platz der Schnellleiste. */
+    /** Tauscht einen Platz mit einem Platz der Schnellleiste oder mit der zweiten Hand (40). */
     void swap(int slot, int hotbar);
+
+    /** Was dieses Item als Rüstung taugt, null wenn es keine ist. */
+    Armor armor(int slot);
 
     /** Wirft ein Item oder den ganzen Stapel weg. */
     void drop(int slot, boolean all);
@@ -199,8 +235,13 @@ public interface GameApi {
     /** Legt die Zutaten für ein Item aus, wie ein Klick im Rezeptbuch. */
     Craft craft(String item);
 
+    /** Legt die Ware für ein Angebot des offenen Händlers aus, wie ein Klick auf das Angebot. Das erste hat Nummer 0. */
+    Trade trade(int offer);
+
+    /** Was gerade im Ergebnisfeld von Werkbank oder Händler liegt. */
     Item craftResult();
 
+    /** Umschalt-Klick auf das Ergebnisfeld. */
     void takeCraft();
 
     // ---------------------------------------------------------------- Ausgabe

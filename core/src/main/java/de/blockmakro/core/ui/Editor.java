@@ -2,6 +2,7 @@ package de.blockmakro.core.ui;
 
 import static de.blockmakro.core.Txt.of;
 
+import de.blockmakro.core.Range;
 import de.blockmakro.core.lib.Examples;
 import de.blockmakro.core.model.Block;
 import de.blockmakro.core.model.InputDef;
@@ -569,6 +570,21 @@ public final class Editor {
         slot.field.render(p, b.x + part.x + 5, b.y + part.y + 2, part.w - 8, 0xFF22304F, true);
         p.c.pop();
         p.c.unclip();
+        if (slot.in.kind() == Kind.NUM) {
+            rangeHint(p, work.toScreenX(b.x + part.x), work.toScreenY(b.y + part.y + part.h) + 5);
+        }
+    }
+
+    /** Erklärt beim Tippen einer Zahl, dass auch Bereiche gehen. */
+    private void rangeHint(Painter p, int x, int y) {
+        Range range = Range.parse(slot.field.text);
+        String text = labels.get(range == null ? of("Auch möglich: 2 bis 5", "Also possible: 2 to 5")
+                : of("Jedes Mal zufällig von {0} bis {1}", "Random every time, from {0} to {1}").with(range.from(), range.to()));
+        int w = host.textWidth(text) + 12;
+        int left = Math.max(work.left + 3, Math.min(width - w - 3, x));
+        p.c.layer();
+        p.box(left, y, w, 15, range == null ? 0xF522304F : 0xF51E5A33, range == null ? 0xFF52638C : 0xFF5BD37A);
+        p.text(text, left + 6, y + 4, Theme.WHITE);
     }
 
     private static Box.Part partOf(Box b, String input) {
@@ -583,8 +599,8 @@ public final class Editor {
     private void commitSlot() {
         if (slot != null) {
             Block b = work.project.find(slot.blockId);
-            if (b != null && slot.in.kind() == Kind.NUM && slot.field.text.isBlank()) {
-                b.lit.put(slot.in.name(), "0");
+            if (b != null && slot.in.kind() == Kind.NUM) {
+                b.lit.put(slot.in.name(), Range.clean(slot.field.text, settings.lang));
             }
             slot = null;
             work.commit();
@@ -600,7 +616,7 @@ public final class Editor {
     }
 
     private void editSlot(Block b, InputDef in) {
-        String v = b.lit.getOrDefault(in.name(), "");
+        String v = labels.value(in, b.lit.getOrDefault(in.name(), ""));
         slot = new SlotEdit(b.id, in, in.kind() == Kind.NUM ? Field.number(v) : Field.any(v, 200));
         work.selected = b.id;
     }

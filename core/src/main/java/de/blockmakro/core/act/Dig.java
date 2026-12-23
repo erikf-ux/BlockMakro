@@ -5,6 +5,7 @@ import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.BlockInfo;
 import de.blockmakro.core.game.GameApi.Hit;
 import de.blockmakro.core.run.Ctx;
+import de.blockmakro.core.run.Engine;
 import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Task;
 
@@ -74,16 +75,23 @@ public final class Dig implements Task {
         if (hit != null && hit.at(pos[0], pos[1], pos[2])) {
             idle = 0;
             c.engine.mine();
-            return !g.block(pos[0], pos[1], pos[2]).id().equals(id);
+            if (!g.block(pos[0], pos[1], pos[2]).id().equals(id)) {
+                return true;
+            }
+            // Natürlich dreht sich die Figur noch zu Ende, statt am Rand des Blocks stehen zu bleiben.
+            if (c.engine.natural.on && aim != null && View.aim(c.engine, aim)) {
+                aim = null;
+            }
+            return false;
         }
         if (aim == null || idle % 10 == 9) {
-            aim = aim(g, pos);
+            aim = aim(c.engine, pos);
         }
         if (aim == null) {
             clearTheWay(g);
             return false;
         }
-        if (View.turnTo(g, aim) && ++idle > 60) {
+        if (View.aim(c.engine, aim) && ++idle > 60) {
             throw new MacroError("Etwas steht zwischen dir und dem Block.", "Something is between you and the block.");
         }
         return false;
@@ -118,6 +126,23 @@ public final class Dig implements Task {
             }
         }
         return null;
+    }
+
+    /** Wie oben, mit natürlichen Bewegungen aber jedes Mal eine andere sichtbare Stelle. */
+    static double[] aim(Engine e, int[] p) {
+        double[] exact = aim(e.game, p);
+        for (int i = 0; i < 8 && exact != null && e.natural.on; i++) {
+            double[] at = {p[0] + any(e), p[1] + any(e), p[2] + any(e)};
+            Hit h = e.game.ray(at[0], at[1], at[2]);
+            if (h != null && h.at(p[0], p[1], p[2])) {
+                return at;
+            }
+        }
+        return exact;
+    }
+
+    private static double any(Engine e) {
+        return 0.15 + 0.7 * e.random.nextDouble();
     }
 
     @Override

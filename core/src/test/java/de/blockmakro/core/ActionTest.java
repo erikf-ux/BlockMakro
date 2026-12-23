@@ -69,7 +69,7 @@ public class ActionTest {
     public void squareWalkReturnsToTheStart() {
         k.start(k.in(k.b("ctl.repeat", "n", 4), k.b("move.walk", "n", 5), k.b("move.turn", "dir", "right", "n", 90))).run(1000);
         assertAt(0.5, 0.5, 0.13);
-        assertEquals(0, Math.abs(de.blockmakro.core.act.View.wrap(g.yaw)), 0.1);
+        assertEquals(0, Math.abs(de.blockmakro.core.run.Head.wrap(g.yaw)), 0.1);
     }
 
     @Test

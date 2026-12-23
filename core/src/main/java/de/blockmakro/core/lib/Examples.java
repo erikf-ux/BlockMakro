@@ -1,6 +1,8 @@
 package de.blockmakro.core.lib;
 
+import de.blockmakro.core.Ids;
 import de.blockmakro.core.Lang;
+import de.blockmakro.core.Range;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.Values;
 import de.blockmakro.core.model.Block;
@@ -49,7 +51,25 @@ public final class Examples {
             new Example(Txt.of("Bruchstein-Generator", "Cobblestone generator"),
                     Txt.of("Baut dauerhaft den Bruchstein im Fadenkreuz ab und wechselt abgenutzte Spitzhacken. Taste R schaltet um.",
                             "Keeps mining the cobblestone at your crosshair and swaps worn pickaxes. Press R to toggle."),
-                    Examples::generator));
+                    Examples::generator),
+            new Example(Txt.of("Seitwärts ernten", "Sideways harvest"),
+                    Txt.of("Schaut nach vorne, läuft seitwärts hin und her und erntet dabei alles Reife. Stell dich vor eine Reihe zwischen zwei Wänden "
+                            + "und schau die erste Pflanze an.",
+                            "Looks ahead, walks sideways back and forth and harvests everything ripe. Stand in front of a row between two walls "
+                            + "and look at the first plant."),
+                    Examples::sideways),
+            new Example(Txt.of("Angler", "Angler"),
+                    Txt.of("Angelt, bis dein Inventar voll oder die Angel fast kaputt ist. Nimm eine Angel in die Hand und schau aufs Wasser.",
+                            "Fishes until your inventory is full or the rod is nearly broken. Hold a fishing rod and look at the water."),
+                    Examples::angler),
+            new Example(Txt.of("Monsterfarm", "Monster farm"),
+                    Txt.of("Schlägt jedes Monster vor dir, isst bei Hunger und hört bei wenig Leben auf. Stell dich vor den Auslass deiner Farm.",
+                            "Hits every monster in front of you, eats when hungry and stops at low health. Stand in front of your farm's exit."),
+                    Examples::monsterFarm),
+            new Example(Txt.of("Grube ausheben", "Dig a pit"),
+                    Txt.of("Merkt sich zwei Ecken und gräbt alles dazwischen aus. Taste B: erste Ecke, N: zweite Ecke, M: graben.",
+                            "Remembers two corners and digs out everything in between. Press B for the first corner, N for the second, M to dig."),
+                    Examples::pit));
 
     private Examples() {
     }
@@ -149,6 +169,53 @@ public final class Examples {
                         k.b("ctl.stop")));
     }
 
+    private static void sideways(Kit k) {
+        k.script(30, 30, k.b("event.start"),
+                k.b("nat.on", "on", "on"),
+                k.b("act.keepmine", "on", "on", "block", Ids.RIPE),
+                k.b("move.keep", "dir", "left", "on", "on"));
+        k.script(30, 170, k.b("event.stuck", "n", new Range(0.5, 1)),
+                k.b("move.keep", "dir", "reverse", "on", "on"));
+        k.script(30, 260, k.b("event.full"),
+                k.b("act.say", "text", k.t("Dein Inventar ist voll!", "Your inventory is full!")), k.b("act.sound"), k.b("ctl.stop"));
+    }
+
+    private static void angler(Kit k) {
+        k.script(30, 30, k.b("event.start"),
+                k.b("nat.on", "on", "on"),
+                k.in(k.b("ctl.until", "c", k.b("op.or", "a", k.b("sen.full"), "b", k.b("sen.worn", "what", "hand", "n", 5))),
+                        k.b("act.fish"),
+                        k.b("ctl.waitrange", "a", 0.3, "b", 1.5),
+                        k.in(k.b("ctl.if", "c", k.b("op.chance", "n", 10)), k.b("nat.look"))),
+                k.b("act.say", "text", k.t("Fertig geangelt.", "Done fishing.")),
+                k.b("act.sound"));
+    }
+
+    private static void monsterFarm(Kit k) {
+        k.script(30, 30, k.b("event.start"),
+                k.b("nat.on", "on", "on"),
+                k.b("inv.weapon"),
+                k.b("act.keephit", "on", "on", "mob", "#hostile", "a", 0, "b", 0.3),
+                k.in(k.b("ctl.forever"),
+                        k.b("move.lookmob", "mob", "#hostile", "n", 4),
+                        k.in(k.b("ctl.if", "c", k.b("op.lt", "a", k.b("sen.stat", "what", "food"), "b", 14)), k.b("act.eat")),
+                        k.b("ctl.waitrange", "a", 0.1, "b", 0.4)));
+        k.script(30, 290, k.b("event.health", "n", 8),
+                k.b("act.say", "text", k.t("Wenig Leben, das Makro stoppt.", "Low health, the macro stops.")), k.b("ctl.stop"));
+    }
+
+    private static void pit(Kit k) {
+        String one = k.t("Ecke 1", "corner 1");
+        String two = k.t("Ecke 2", "corner 2");
+        k.script(30, 30, k.b("event.key", "key", "key.keyboard.b"),
+                k.b("move.save", "v", one), k.b("act.say", "text", k.t("Erste Ecke gemerkt.", "First corner remembered.")));
+        k.script(30, 120, k.b("event.key", "key", "key.keyboard.n"),
+                k.b("move.save", "v", two), k.b("act.say", "text", k.t("Zweite Ecke gemerkt.", "Second corner remembered.")));
+        k.script(30, 210, k.b("event.key", "key", "key.keyboard.m"),
+                k.b("act.area", "a", one, "b", two, "n", 3),
+                k.b("act.say", "text", k.t("Die Grube ist fertig.", "The pit is done.")), k.b("act.sound"));
+    }
+
     /** Kurzschreibweise zum Zusammensetzen. */
     private record Kit(Project project, Lang lang) {
         String t(String de, String en) {
@@ -164,6 +231,8 @@ public final class Examples {
                 }
                 if (args[i + 1] instanceof Block v) {
                     b.with(name, v);
+                } else if (args[i + 1] instanceof Range r) {
+                    b.with(name, Range.tidy(Values.str(r.from()) + "-" + Values.str(r.to()), lang));
                 } else {
                     b.with(name, Values.str(args[i + 1]));
                 }

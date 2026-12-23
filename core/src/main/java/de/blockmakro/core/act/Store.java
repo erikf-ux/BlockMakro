@@ -42,14 +42,15 @@ public final class Store {
     }
 
     /**
-     * Räumt Items in den Behälter oder heraus, einen Stapel alle zwei Ticks.
+     * Räumt Items in den Behälter oder heraus, einen Stapel nach dem anderen.
      *
      * @param hotbar beim Einräumen auch die Schnellleiste leeren
+     * @param limit beim Herausnehmen aufhören, sobald man so viele hat, beim Einräumen so viele behalten
      */
-    public static Task move(String pattern, boolean out, boolean hotbar) {
+    public static Task move(String pattern, boolean out, boolean hotbar, int limit) {
         return new Task() {
             private int slot;
-            private boolean pause;
+            private int pause;
 
             @Override
             public boolean tick(Ctx c) {
@@ -58,22 +59,81 @@ public final class Store {
                 if (size < 0) {
                     throw notOpen();
                 }
-                pause = !pause;
-                if (!pause) {
+                if (pause-- > 0) {
                     return false;
                 }
+                pause = c.engine.natural.on ? 2 + c.engine.random.nextInt(5) : 1;
+                int have = Hands.count(g, pattern);
                 for (; slot < (out ? size : 36); slot++) {
                     if (!out && !hotbar && slot < 9) {
                         continue;
                     }
                     Item it = out ? g.containerItem(slot) : g.item(slot);
-                    if (!it.empty() && Ids.matches(pattern, it.id())) {
-                        g.quickMove(out, slot);
-                        slot++;
-                        return false;
+                    if (it.empty() || !Ids.matches(pattern, it.id())) {
+                        continue;
                     }
+                    if (out ? have >= limit : have - it.count() < limit) {
+                        if (out) {
+                            return true;
+                        }
+                        continue; // ein kleinerer Stapel passt vielleicht noch
+                    }
+                    g.quickMove(out, slot);
+                    slot++;
+                    return false;
                 }
                 return true;
+            }
+        };
+    }
+
+    /** Tauscht beim offenen Händler, bis die Ware ausgeht, das Angebot erschöpft ist oder kein Platz mehr ist. */
+    public static Task trade(int offer) {
+        return new Task() {
+            private int closed;
+            private int wait;
+            private int empty;
+            private int full;
+            private boolean placed;
+            private boolean seen;
+
+            @Override
+            public boolean tick(Ctx c) {
+                GameApi g = c.game;
+                if (placed) {
+                    if (g.craftResult().empty()) {
+                        if (seen || ++wait > 10) {
+                            placed = false; // Ware aufgebraucht oder Angebot erschöpft
+                            return !seen && ++empty >= 3;
+                        }
+                        return false;
+                    }
+                    seen = true;
+                    if (full % 4 == 0) {
+                        g.takeCraft();
+                    }
+                    return ++full > 40; // kein Platz im Inventar
+                }
+                switch (g.trade(offer)) {
+                    case NOT_OPEN -> {
+                        if (++closed > 40) {
+                            throw new MacroError("Öffne zuerst einen Händler, zum Beispiel mit „klicke rechts auf Dorfbewohner“.",
+                                    "Open a trader first, for example with “right-click villager”.");
+                        }
+                    }
+                    case NO_OFFER -> throw new MacroError(Txt.of("Dieser Händler hat kein Angebot Nummer {0}.",
+                            "This trader has no offer number {0}.").with(offer + 1.0));
+                    case OK -> {
+                        placed = true;
+                        seen = false;
+                        wait = 0;
+                        full = 0;
+                    }
+                    default -> {
+                        return true;
+                    }
+                }
+                return false;
             }
         };
     }

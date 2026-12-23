@@ -3,38 +3,45 @@ package de.blockmakro.core.act;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Item;
 import de.blockmakro.core.run.Ctx;
+import de.blockmakro.core.run.Engine;
 import de.blockmakro.core.run.Task;
 
 /**
  * Ein Handgriff, nach dem die Figur wieder in die alte Richtung schaut. Sonst würde "gehe vorwärts"
  * nach "baue den Block links ab" nach links laufen.
  *
- * <p>Beim Dauerabbau kommen auch die Neigung und das Werkzeug zurück. Sonst ginge es nach dem
- * Essen mit dem Brot in der Hand weiter oder nach einem Kampf mit dem Boden statt mit dem Stein.
+ * <p>Bei Dauerabbau und Dauerschlagen kommen auch die Neigung und das Werkzeug zurück. Sonst ginge es
+ * nach dem Essen mit dem Brot in der Hand weiter oder nach einem Kampf mit dem Boden statt mit dem Stein.
  */
 public final class Steady implements Task {
     private final Task task;
-    private final boolean mining;
-    private final float yaw;
-    private final float pitch;
+    private final double yaw;
+    /** Neigung, zu der es zurückgeht. NaN heißt: so lassen, wie sie dann ist. */
+    private double pitch;
     private final Item tool;
     private boolean done;
 
-    public Steady(GameApi g, boolean mining, Task task) {
+    /**
+     * @param pitch auch die Neigung zurückholen
+     * @param tool auch das Werkzeug wieder in die Hand nehmen
+     */
+    public Steady(Engine e, boolean pitch, boolean tool, Task task) {
         this.task = task;
-        this.mining = mining;
-        this.yaw = g.yaw();
-        this.pitch = g.pitch();
-        this.tool = g.item(g.slot());
+        this.yaw = e.head.yaw();
+        this.pitch = pitch ? e.head.pitch() : Double.NaN;
+        this.tool = tool ? e.game.item(e.game.slot()) : Item.EMPTY;
     }
 
     @Override
     public boolean tick(Ctx c) {
-        done = done || task.tick(c);
-        if (!done || mining && !holdTool(c.game)) {
-            return false;
+        if (!done) {
+            if (!task.tick(c)) {
+                return false;
+            }
+            done = true;
+            pitch = Double.isNaN(pitch) ? c.engine.head.pitch() : pitch;
         }
-        return View.turn(c.game, yaw, mining ? pitch : c.game.pitch());
+        return holdTool(c.game) && c.engine.head.turn(yaw, pitch);
     }
 
     private boolean holdTool(GameApi g) {

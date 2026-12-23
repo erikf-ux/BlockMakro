@@ -1,6 +1,7 @@
 package de.blockmakro.core.run;
 
 import de.blockmakro.core.Ids;
+import de.blockmakro.core.Range;
 import de.blockmakro.core.Values;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.model.Block;
@@ -27,8 +28,23 @@ public final class Ctx {
         return plug != null ? engine.eval(script, plug) : block.lit.getOrDefault(name, "");
     }
 
+    /** Zahl eines Felds. Bei einem Bereich wie "2 bis 5" jedes Mal eine zufällige dazwischen. */
     public double num(String name) {
-        return Values.num(value(name));
+        Object v = value(name);
+        Range range = v instanceof String s ? Range.parse(s) : null;
+        return range == null ? Values.num(v) : range.pick(engine.random);
+    }
+
+    /** Wie {@link #num}, aber auch zwischen ganzen Zahlen fließend. Für Sekunden und Grad. */
+    public double real(String name) {
+        Object v = value(name);
+        Range range = v instanceof String s ? Range.parse(s) : null;
+        return range == null ? Values.num(v) : range.any(engine.random);
+    }
+
+    /** Bereich aus zwei Feldern, auch wenn sie vertauscht sind. */
+    public Range range(String from, String to) {
+        return new Range(num(from), num(to));
     }
 
     public int integer(String name) {

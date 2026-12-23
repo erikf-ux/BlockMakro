@@ -1,0 +1,583 @@
+package de.blockmakro.core;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import de.blockmakro.core.act.Hands;
+import de.blockmakro.core.game.GameApi.Item;
+import de.blockmakro.core.game.GameApi.Mob;
+import de.blockmakro.core.model.Block;
+import de.blockmakro.core.run.Engine;
+import de.blockmakro.core.run.Head;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.junit.Test;
+
+/** Größere Aufgaben: angeln, ernten, bauen, ausgraben, handeln, anziehen. Dazu Orte, Chat und die übrigen neuen Blöcke. */
+public class JobTest {
+    private Kit k = new Kit();
+    private SimGame g = k.game;
+
+    private void fresh(long seed) {
+        k = new Kit();
+        g = k.game;
+        k.engine.random.setSeed((seed + 1) * 0x9E3779B97F4A7C15L);
+    }
+
+    /** Führt eine Aufgabe genau und mit vielen natürlichen Verläufen aus. */
+    private void everyWay(int ticks, Consumer<Boolean> setup, Runnable check, Block... none) {
+        for (int seed = -1; seed < 25; seed++) {
+            fresh(seed);
+            boolean natural = seed >= 0;
+            setup.accept(natural);
+            Block first = k.project.scripts.get(0);
+            if (natural) {
+                Block on = k.b("nat.on", "on", "on");
+                Block rest = first.next;
+                rest.detach();
+                first.setNext(on);
+                on.setNext(rest);
+            }
+            k.run(ticks);
+            assertNull("Nr. " + seed + ": " + k.error(), k.error());
+            assertEquals("Nr. " + seed, "Fertig.", k.engine.notice() == null ? "läuft noch" : k.engine.notice().text().de());
+            check.run();
+        }
+    }
+
+    // ---------------------------------------------------------------- Angeln
+
+    @Test
+    public void fishesUntilThreeAreCaught() {
+        everyWay(2000, n -> {
+            g.give(12, "fishing_rod", 1);
+            k.start(k.in(k.b("ctl.repeat", "n", 3), k.b("act.fish")));
+        }, () -> {
+            assertEquals(3, Hands.count(g, "cod"));
+            assertEquals("genau dreimal ausgeworfen", 3, g.casts);
+            assertEquals("und jedes Mal eingeholt", -1, g.bobber());
+        });
+    }
+
+    @Test
+    public void fishingComplainsWhenItCannotWork() {
+        k.start(k.b("act.fish")).run(50);
+        assertEquals("Nicht im Inventar: fishing_rod", k.error());
+        g.give(0, "fishing_rod", 1);
+        g.biteAfter = -1;
+        k.run(3000);
+        assertEquals("Hier beißt nichts an. Schau so, dass der Schwimmer im Wasser landet.", k.error());
+    }
+
+    // ---------------------------------------------------------------- Ernten und säen
+
+    private void field(int x0, int z0, int x1, int z1) {
+        g.fill(x0, 63, z0, x1, 63, z1, "farmland");
+        g.fill(x0, 64, z0, x1, 64, z1, "wheat");
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                g.age.put(SimGame.key(x, 64, z), (x + z) % 4 == 0 ? 2 : 7);
+            }
+        }
+    }
+
+    private int young(int x0, int z0, int x1, int z1) {
+        int n = 0;
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                assertEquals("Lücke bei " + x + " " + z, "wheat", g.id(x, 64, z));
+                n += g.age.getOrDefault(SimGame.key(x, 64, z), 0) < 7 ? 1 : 0;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    public void harvestsAWholeFieldAndReplantsIt() {
+        everyWay(9000, n -> {
+            field(-4, 2, 4, 8);
+            g.give(5, "wheat_seeds", 60);
+            k.start(k.b("act.harvest", "n", 12));
+        }, () -> {
+            assertEquals("alles neu gesät", 63, young(-4, 2, 4, 8));
+            assertEquals("Unreifes nicht angerührt", 2, (int) g.age.get(SimGame.key(0, 64, 4)));
+            assertEquals("schaut wieder wie vorher", 0, Head.wrap(g.yaw), 2.05);
+        });
+    }
+
+    @Test
+    public void harvestWithoutSeedsPicksThemUpFirst() {
+        field(-1, 2, 1, 4);
+        // Im Nachbau fallen keine Samen heraus, also liegen welche daneben.
+        for (int i = 0; i < 9; i++) {
+            g.mobs.add(new Mob("wheat_seeds", Mob.Type.ITEM, -3.5, 64, 3.5, 0.25, 0, "samen" + i));
+        }
+        k.start(k.b("act.harvest", "n", 8)).run(3000);
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals(9, young(-1, 2, 1, 4));
+    }
+
+    @Test
+    public void harvestDoesNothingWithoutRipePlantsAndSkipsWhatIsOutOfReach() {
+        g.fill(-2, 64, 2, 2, 64, 6, "wheat");
+        int ticks = k.start(k.b("act.harvest", "n", 8)).run(200);
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertTrue(ticks < 20);
+        assertEquals(0, g.mined);
+        fresh(1);
+        field(6, 6, 8, 8);
+        g.fill(4, 64, 4, 10, 67, 4, "bedrock");
+        g.fill(4, 64, 10, 10, 67, 10, "bedrock");
+        g.fill(4, 64, 4, 4, 67, 10, "bedrock");
+        g.fill(10, 64, 4, 10, 67, 10, "bedrock");
+        k.start(k.b("act.harvest", "n", 16), k.b("act.say", "text", "weiter")).run(3000);
+        assertNull(k.error());
+        assertEquals("eingemauert: das Makro läuft trotzdem weiter", List.of("weiter"), g.said);
+    }
+
+    // ---------------------------------------------------------------- Bauen
+
+    @Test
+    public void buildsATowerAndStandsOnTop() {
+        everyWay(1200, n -> {
+            g.give(3, "cobblestone", 20);
+            k.start(k.b("act.pillar", "n", 8, "item", "cobblestone"));
+        }, () -> {
+            assertEquals(72, g.py, 0.001);
+            assertEquals(12, Hands.count(g, "cobblestone"));
+            for (int y = 64; y < 72; y++) {
+                assertEquals("cobblestone", g.id(0, y, 0));
+            }
+            assertEquals("schaut wieder geradeaus", 0, g.pitch, 2.05);
+        });
+        fresh(1);
+        g.give(3, "cobblestone", 20);
+        g.set(0, 68, 0, "stone");
+        k.start(k.b("act.pillar", "n", 8, "item", "cobblestone")).run(500);
+        assertEquals("Über dir ist kein Platz mehr.", k.error());
+    }
+
+    /** Ein Abgrund ab z = 2, zwölf Blöcke breit. */
+    private void gap() {
+        g.fill(-6, 40, 2, 6, 63, 13, "air");
+        g.fill(-6, 30, 2, 6, 39, 13, "stone");
+    }
+
+    @Test
+    public void buildsABridgeWithoutFalling() {
+        everyWay(3000, n -> {
+            gap();
+            g.give(0, "oak_planks", 40);
+            k.start(k.b("act.bridge", "n", 16, "item", "oak_planks"));
+        }, () -> {
+            assertEquals("steht 16 Blöcke weiter", 16, (int) Math.floor(g.pz));
+            assertEquals(0, (int) Math.floor(g.px));
+            assertEquals("nicht heruntergefallen", 64, g.py, 0.001);
+            assertEquals("nur dort gebaut, wo etwas fehlte", 28, Hands.count(g, "oak_planks"));
+            for (int z = 2; z <= 13; z++) {
+                assertEquals("oak_planks", g.id(0, 63, z));
+                assertEquals("genau eine Reihe", "air", g.id(1, 63, z));
+            }
+            assertEquals("schaut wieder nach vorne", 0, Head.wrap(g.yaw), 2.05);
+        });
+    }
+
+    @Test
+    public void bridgeWorksInEveryDirectionAndStopsAtAWall() {
+        for (int way = 0; way < 4; way++) {
+            fresh(way);
+            g.fill(-9, 40, -9, 9, 63, 9, "air");
+            g.set(0, 63, 0, "stone");
+            g.give(0, "stone", 64);
+            g.yaw = way * 90;
+            k.start(k.b("act.bridge", "n", 6, "item", "stone")).run(1500);
+            assertNull(k.error());
+            int[] dx = {0, -6, 0, 6};
+            int[] dz = {6, 0, -6, 0};
+            assertEquals(dx[way], (int) Math.floor(g.px));
+            assertEquals(dz[way], (int) Math.floor(g.pz));
+        }
+        fresh(9);
+        gap();
+        g.fill(-1, 64, 6, 1, 65, 6, "stone");
+        g.give(0, "stone", 64);
+        k.start(k.b("act.bridge", "n", 16, "item", "stone")).run(1500);
+        assertEquals("Hier ist etwas im Weg: stone", k.error());
+        assertEquals("steht sicher davor", 5, (int) Math.floor(g.pz));
+        assertEquals(64, g.py, 0.001);
+    }
+
+    @Test
+    public void bridgeStopsSafelyWhenTheBlocksRunOut() {
+        gap();
+        g.give(0, "stone", 4);
+        k.start(k.b("act.bridge", "n", 16, "item", "stone")).run(1500);
+        assertEquals("Nicht im Inventar: stone", k.error());
+        for (int i = 0; i < 60; i++) {
+            g.physics();
+        }
+        assertEquals("fällt auch ohne Schleichen nicht", 64, g.py, 0.001);
+    }
+
+    @Test
+    public void placesAtGivenCoordinates() {
+        g.give(0, "stone", 5);
+        k.start(k.b("act.placexyz", "item", "stone", "x", 2, "y", 64, "z", 2)).run(60);
+        assertNull(k.error());
+        assertEquals("stone", g.id(2, 64, 2));
+        assertEquals(0, g.yaw, 0.01);
+    }
+
+    // ---------------------------------------------------------------- Ausgraben
+
+    private void corners(String a, String b) {
+        k.start(k.b("var.set", "v", "A", "x", a), k.b("var.set", "v", "B", "x", b), k.b("act.area", "a", "A", "b", "B", "n", 0));
+    }
+
+    @Test
+    public void depthCountsFromTheLowerCorner() {
+        g.give(0, "iron_pickaxe", 1);
+        k.start(k.b("var.set", "v", "A", "x", "0 64 2"), k.b("var.set", "v", "B", "x", "1 65 3"), k.b("act.area", "a", "A", "b", "B", "n", 2))
+                .run(5000);
+        assertNull(k.error());
+        for (int y = 62; y <= 63; y++) {
+            assertEquals("air", g.id(0, y, 2));
+            assertEquals("air", g.id(1, y, 3));
+        }
+        assertEquals("stone", g.id(0, 61, 2));
+        assertEquals(8, g.mined);
+    }
+
+    @Test
+    public void digsOutAnAreaCompletely() {
+        for (int seed = -1; seed < 4; seed++) {
+            fresh(seed);
+            g.give(20, "iron_pickaxe", 1);
+            if (seed >= 0) {
+                k.engine.start(k.project);
+            }
+            corners("-3 60 2", "2 63 6");
+            if (seed >= 0) {
+                Block on = k.b("nat.on", "on", "on");
+                Block hat = k.project.scripts.get(0);
+                Block rest = hat.next;
+                rest.detach();
+                hat.setNext(on);
+                on.setNext(rest);
+            }
+            k.run(30000);
+            assertNull(k.error());
+            assertEquals("Fertig.", k.engine.notice().text().de());
+            for (int x = -3; x <= 2; x++) {
+                for (int y = 60; y <= 63; y++) {
+                    for (int z = 2; z <= 6; z++) {
+                        assertEquals(x + " " + y + " " + z, "air", g.id(x, y, z));
+                    }
+                }
+            }
+            assertEquals("nichts außerhalb", 120, g.mined);
+        }
+    }
+
+    @Test
+    public void digsNothingNextToLavaAndNotIntoTheVoid() {
+        g.give(0, "iron_pickaxe", 1);
+        g.set(1, 62, 4, "lava");
+        g.fill(-3, 40, 1, 3, 60, 7, "air"); // große Höhle unter dem Bereich
+        corners("-1 61 2", "1 63 5");
+        k.run(20000);
+        assertNull(k.error());
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        for (int[] p : new int[][] {{0, 62, 4}, {1, 62, 3}, {1, 62, 5}, {1, 61, 4}, {1, 63, 4}}) {
+            assertEquals("der Damm um die Lava bleibt", g.id(p[0], p[1], p[2]).equals("air") ? "Loch" : "", "");
+        }
+        assertTrue("steht noch oben: " + g.py, g.py >= 61);
+        assertTrue(g.mined > 20);
+    }
+
+    @Test
+    public void areaChecksItsCorners() {
+        corners("0 60 0", "80 60 0");
+        k.run(20);
+        assertEquals("Der Bereich ist zu groß. Höchstens 64 x 64 Blöcke gehen auf einmal.", k.error());
+        k.project.scripts.clear();
+        k.start(k.b("act.area", "a", "A", "b", "B")).run(20);
+        assertEquals("In „A“ ist kein Ort gespeichert. Benutze zuerst „merke diesen Ort“.", k.error());
+    }
+
+    // ---------------------------------------------------------------- Orte
+
+    @Test
+    public void remembersPlacesAndFindsBack() {
+        k.start(k.b("move.save", "v", "zuhause"), k.b("list.add", "x", k.b("sen.here"), "l", "runde"),
+                k.b("move.walk", "dir", "left", "n", 6), k.b("list.add", "x", k.b("sen.here"), "l", "runde"),
+                k.b("var.set", "v", "weit", "x", k.b("sen.placedist", "v", "zuhause")),
+                k.b("move.walk", "dir", "forward", "n", 4),
+                k.b("move.toplace", "v", "zuhause"),
+                k.in(k.b("ctl.foreach", "v", "ort", "l", "runde"), k.b("move.toplace", "v", "ort"),
+                        k.b("act.say", "text", k.b("sen.here")))).run(3000);
+        assertNull(k.error());
+        assertEquals("0 64 0", k.engine.var("zuhause"));
+        assertEquals(6, Values.num(k.engine.var("weit")), 0.2);
+        assertEquals("Rundweg über beide Orte", List.of("0 64 0", "6 64 0"), g.said);
+    }
+
+    @Test
+    public void typedPlacesWorkToo() {
+        k.start(k.b("var.set", "v", "o", "x", "3, 64, -2"), k.b("move.toplace", "v", "o")).run(500);
+        assertNull(k.error());
+        assertEquals(3, (int) Math.floor(g.px));
+        assertEquals(-2, (int) Math.floor(g.pz));
+        k.project.scripts.clear();
+        k.start(k.b("var.set", "v", "o", "x", "3 64"), k.b("move.toplace", "v", "o")).run(500);
+        assertEquals("In „o“ ist kein Ort gespeichert. Benutze zuerst „merke diesen Ort“.", k.error());
+    }
+
+    // ---------------------------------------------------------------- Inventar
+
+    @Test
+    public void armorIsComparedAndPutOn() {
+        g.give(2, "iron_helmet", 1);
+        g.give(15, "diamond_helmet", 1);
+        g.give(16, "leather_chestplate", 1);
+        g.give(37 - 1, "leather_boots", 1);
+        g.worn(17, "diamond_boots", 1, 429);
+        g.give(18, "iron_boots", 1);
+        k.start(k.b("inv.armor")).run(200);
+        assertNull(k.error());
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals("diamond_helmet", g.inv[39].id());
+        assertEquals("leather_chestplate", g.inv[38].id());
+        assertEquals("die Diamantstiefel sind fast kaputt", "iron_boots", g.inv[36].id());
+        assertEquals("die alten Stiefel sind noch da", 1, Hands.count(g, "leather_boots"));
+        assertTrue(g.inv[37].empty());
+    }
+
+    @Test
+    public void onePieceCanBeSwapped() {
+        g.give(38, "iron_chestplate", 1);
+        g.give(30, "leather_chestplate", 1);
+        k.start(k.b("inv.wear", "item", "leather_chestplate"), k.b("inv.wear", "item", "leather_chestplate")).run(100);
+        assertNull(k.error());
+        assertEquals("leather_chestplate", g.inv[38].id());
+        assertEquals(1, Hands.count(g, "iron_chestplate"));
+        g.give(5, "stone", 3);
+        k.project.scripts.clear();
+        k.start(k.b("inv.wear", "item", "stone")).run(100);
+        assertEquals("Das kann man nicht anziehen: stone", k.error());
+        k.project.scripts.clear();
+        k.start(k.b("inv.wear", "item", "elytra")).run(100);
+        assertEquals("Nicht im Inventar: elytra", k.error());
+    }
+
+    @Test
+    public void offhandIsSwappedOnce() {
+        g.give(25, "shield", 1);
+        g.give(40, "torch", 12);
+        k.start(k.in(k.b("ctl.repeat", "n", 3), k.b("inv.offhand", "item", "shield"))).run(100);
+        assertNull(k.error());
+        assertEquals("shield", g.inv[40].id());
+        assertEquals("torch", g.inv[25].id());
+    }
+
+    @Test
+    public void restocksAndStowsWithinLimits() {
+        g.chestOpen = true;
+        for (int i = 0; i < 5; i++) {
+            g.chest.set(i, new Item("torch", 16, 0, 0, false));
+        }
+        g.give(0, "torch", 5);
+        g.give(3, "cobblestone", 64);
+        g.give(12, "cobblestone", 64);
+        g.give(13, "cobblestone", 30);
+        k.start(k.b("inv.fetch", "item", "torch", "n", 30), k.b("inv.stow", "item", "cobblestone", "n", 64)).run(100);
+        assertNull(k.error());
+        assertEquals("5 + 16 + 16", 37, Hands.count(g, "torch"));
+        assertEquals("158 - 64 - 30", 64, Hands.count(g, "cobblestone"));
+    }
+
+    @Test
+    public void tradesUntilTheGoodsRunOut() {
+        g.mobs.add(new Mob("villager", Mob.Type.OTHER, 0.5, 64, 2.5, 1.95, 0, "v"));
+        g.offers.add(new Object[] {"bread", 6, "emerald", 1, 0});
+        g.offers.add(new Object[] {"emerald", 1, "wheat", 20, 12});
+        g.give(4, "wheat", 64);
+        g.give(9, "wheat", 50);
+        k.start(k.b("act.usemob", "mob", "villager"), k.b("inv.trade", "n", 2), k.b("inv.trade", "n", 1), k.b("inv.close")).run(400);
+        assertNull(k.error());
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals("3 + 2 Mal je 20 Weizen", 5, Hands.count(g, "emerald"));
+        assertEquals(14, Hands.count(g, "wheat"));
+        assertFalse(g.traderOpen);
+        k.project.scripts.clear();
+        k.start(k.b("act.usemob", "mob", "villager"), k.b("inv.trade", "n", 3)).run(400);
+        assertEquals("Dieser Händler hat kein Angebot Nummer 3.", k.error());
+        g.traderOpen = false;
+        k.project.scripts.clear();
+        k.start(k.b("inv.trade", "n", 1)).run(400);
+        assertTrue(k.error().startsWith("Öffne zuerst einen Händler"));
+    }
+
+    @Test
+    public void usesItemsOnceOrUntilTheyAreGone() {
+        g.food = 5;
+        g.give(14, "bread", 3);
+        k.start(k.b("act.useitem", "item", "bread"), k.b("act.say", "text", "satt")).run(100);
+        assertNull(k.error());
+        assertEquals(List.of("satt"), g.said);
+        assertEquals("ganz aufgegessen", 10, g.food, 0);
+        assertEquals(2, Hands.count(g, "bread"));
+        g.give(1, "stone", 2);
+        g.set(0, 64, 2, "stone");
+        k.project.scripts.clear();
+        k.start(k.b("move.angle", "yaw", 0, "pitch", 30), k.b("act.useitem", "item", "stone")).run(100);
+        assertEquals("nur ein Klick", 1, Hands.count(g, "stone"));
+    }
+
+    @Test
+    public void rightClicksOnlyTheChosenMob() {
+        g.mobs.add(new Mob("cow", Mob.Type.ANIMAL, 2.5, 64, 0.5, 1.4, 0, "k"));
+        g.mobs.add(new Mob("sheep", Mob.Type.ANIMAL, 0.5, 64, 2, 1.3, 0, "s"));
+        k.start(k.b("act.usemob", "mob", "cow")).run(60);
+        assertEquals(List.of("cow"), g.clicked);
+        k.project.scripts.clear();
+        k.start(k.b("act.usemob", "mob", "pig")).run(60);
+        assertNull("kein passender Mob ist kein Fehler", k.error());
+        assertEquals(1, g.clicked.size());
+    }
+
+    // ---------------------------------------------------------------- Ereignisse, Chat, Sensoren
+
+    @Test
+    public void eventsForDamageAndGettingStuck() {
+        k.script(k.b("event.hurt"), k.b("var.change", "v", "aua", "x", 1));
+        k.script(k.b("event.stuck", "n", 1), k.b("var.change", "v", "fest", "x", 1));
+        k.run(10);
+        g.health = 15;
+        k.more(5);
+        g.health = 18;
+        k.more(5);
+        assertEquals("heilen zählt nicht", 1.0, k.engine.var("aua"));
+        g.health = 17;
+        k.more(5);
+        assertEquals(2.0, k.engine.var("aua"));
+        assertEquals("steht nur herum, das ist nicht feststecken", 0.0, k.engine.var("fest"));
+        g.fill(-1, 64, 3, 1, 66, 3, "stone");
+        k.start(k.b("move.keep", "dir", "forward", "on", "on"));
+        k.run(25);
+        assertEquals(0.0, k.engine.var("fest"));
+        k.more(60);
+        assertEquals("einmal, nicht dauernd", 1.0, k.engine.var("fest"));
+    }
+
+    @Test
+    public void chatMessagesStartScriptsButNotTheOwnOnes() {
+        k.script(k.b("event.heard", "text", "Start"), k.b("act.say", "text", k.b("sen.heard")), k.b("act.chat", "text", "Ich starte"));
+        k.run(5);
+        k.engine.onHear("<Anna> bitte START machen");
+        k.more(3);
+        assertEquals(List.of("<Anna> bitte START machen"), g.said);
+        assertEquals(List.of("Ich starte"), g.chatted);
+        for (int i = 0; i < 40; i++) {
+            k.engine.onHear("[Server] <ich> Ich starte"); // der Server schickt die eigene Nachricht zurück
+            k.more(2);
+        }
+        assertEquals("antwortet sich nicht selbst", 1, g.said.size());
+        k.engine.onHear("nichts Besonderes");
+        k.more(30);
+        assertEquals(1, g.said.size());
+        k.engine.onHear("start");
+        k.more(3);
+        assertEquals(2, g.said.size());
+        k.engine.stop(null);
+        k.engine.onHear("start");
+        k.more(3);
+        assertEquals("nur, solange das Makro läuft", 2, g.said.size());
+    }
+
+    @Test
+    public void chatFloodStartsAtMostOncePerSecond() {
+        k.script(k.b("event.heard", "text", "x"), k.b("var.change", "v", "n", "x", 1));
+        k.run(2);
+        for (int i = 0; i < 100; i++) {
+            k.engine.onHear("x" + i);
+            k.more(1);
+        }
+        assertEquals(5.0, k.engine.var("n"));
+    }
+
+    @Test
+    public void waitingCanTimeOut() {
+        int ticks = k.start(k.b("ctl.waitmax", "c", k.b("op.false"), "n", 2), k.b("act.say", "text", "genug")).run(100);
+        assertEquals(List.of("genug"), g.said);
+        assertTrue("" + ticks, ticks >= 40 && ticks <= 42);
+        k.project.scripts.clear();
+        assertTrue(k.start(k.b("ctl.waitmax", "c", k.b("op.true"), "n", 2)).run(100) < 3);
+    }
+
+    @Test
+    public void leavingTheWorldEndsTheMacro() {
+        k.start(k.b("move.keep", "dir", "forward", "on", "on"), k.b("ctl.wait", "n", 1), k.b("ctl.leave"));
+        k.script(k.b("event.timer", "n", "0.1"), k.b("var.change", "v", "n", "x", 1));
+        k.run(100);
+        assertTrue(g.left);
+        assertEquals(Engine.State.IDLE, k.engine.state());
+        assertEquals("Das Makro hat die Welt verlassen.", k.engine.notice().text().de());
+        assertNull(k.error());
+        assertTrue(g.pressed.isEmpty());
+    }
+
+    @Test
+    public void timerTakesRangesAndDoesNotDrift() {
+        k.script(k.b("event.timer", "n", 2), k.b("var.change", "v", "n", "x", 1));
+        k.run(405);
+        assertEquals(10.0, k.engine.var("n"));
+        fresh(2);
+        List<Integer> gaps = new ArrayList<>();
+        k.script(k.b("event.timer", "n", "0,5 bis 1,5"), k.b("var.change", "v", "n", "x", 1));
+        k.engine.start(k.project);
+        double seen = 0;
+        int last = 0;
+        for (int t = 1; t < 1000; t++) {
+            k.more(1);
+            if (Values.num(k.engine.var("n")) > seen) {
+                seen++;
+                gaps.add(t - last);
+                last = t;
+            }
+        }
+        assertTrue("" + gaps, gaps.stream().allMatch(d -> d >= 10 && d <= 30));
+        assertTrue(gaps.stream().distinct().count() > 8);
+    }
+
+    @Test
+    public void newSensorsAnswerCorrectly() {
+        g.give(9, "torch", 3);
+        g.give(40, "shield", 1);
+        g.states.add("fire");
+        g.dimension = "the_nether";
+        g.time = 13000;
+        g.mobs.add(new Mob("creeper", Mob.Type.HOSTILE, 0.5, 64, 2.5, 1.7, 0, "c"));
+        String[][] cases = {{"torch", "sen.slotitem", "n", "10"}, {"shield", "sen.slotitem", "n", "41"}, {"", "sen.slotitem", "n", "1"},
+            {"", "sen.slotitem", "n", "99"}, {"true", "sen.state", "what", "fire"}, {"false", "sen.state", "what", "sleep"},
+            {"true", "sen.state", "what", "ground"}, {"true", "sen.dim", "where", "the_nether"}, {"false", "sen.dim", "where", "overworld"},
+            {"19", "sen.clock", "what", "game"}, {"true", "sen.sees", "mob", "#hostile"}, {"true", "sen.sees", "mob", "creeper"},
+            {"false", "sen.sees", "mob", "#animal"}, {"false", "sen.stuck", "", ""}, {"0 64 0", "sen.here", "", ""}};
+        for (String[] c : cases) {
+            k.project.scripts.clear();
+            Block sensor = c[2].isEmpty() ? k.b(c[1]) : k.b(c[1], c[2], c[3]);
+            k.start(k.b("var.set", "v", "x", "x", sensor)).run(3);
+            assertNull(c[1], k.error());
+            assertEquals(c[1] + " " + c[3], c[0], Values.str(k.engine.var("x")));
+        }
+        for (String what : List.of("hour", "minute", "second")) {
+            k.project.scripts.clear();
+            k.start(k.b("var.set", "v", "x", "x", k.b("sen.clock", "what", what))).run(3);
+            double v = Values.num(k.engine.var("x"));
+            assertTrue(v >= 0 && v < 60);
+        }
+    }
+}

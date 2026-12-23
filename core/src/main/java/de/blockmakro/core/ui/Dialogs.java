@@ -214,8 +214,8 @@ final class Dialogs {
         List<Host.Entry> all = new ArrayList<>();
         in.options().forEach(o -> all.add(new Host.Entry(o.id(), editor.labels.get(o.label()))));
         Map<String, Txt> groups = new LinkedHashMap<>(which == Host.Catalog.MOBS ? Ids.MOB_GROUPS : Ids.GROUPS);
-        if (which == Host.Catalog.ITEMS) {
-            groups.putAll(Ids.ITEM_GROUPS);
+        if (which != Host.Catalog.MOBS) {
+            groups.putAll(which == Host.Catalog.ITEMS ? Ids.ITEM_GROUPS : Ids.BLOCK_GROUPS);
         }
         groups.forEach((id, name) -> all.add(new Host.Entry(id, editor.labels.get(name))));
         all.addAll(editor.host.catalog(which));
@@ -681,28 +681,36 @@ final class Dialogs {
                 Painter p = ui.p;
                 int left = 206;
                 p.text(t("Beispiele", "Examples"), x, y, p.theme.muted());
-                int ry = y + 12;
-                int row = Math.min(50, (bh - 34) / Examples.ALL.size());
+                int top = y + 12;
+                int listH = bh - 34;
+                int row = 43;
+                int scroll = ui.scroll("help", x, top, left + 6, listH, Examples.ALL.size() * row - 3);
+                p.c.clip(x, top, x + left + 6, top + listH);
+                int ry = top - scroll;
                 for (Examples.Example e : Examples.ALL) {
-                    boolean hot = ui.over(x, ry, left, row - 3);
-                    p.box(x, ry, left, row - 3, hot ? p.theme.hover() : p.theme.panel(), hot ? Theme.BLUE : p.theme.line());
-                    p.text(editor.labels.get(e.title()), x + 7, ry + 5, p.theme.panelText());
-                    List<String> lines = Painter.wrap(p.host, editor.labels.get(e.about()), left - 14);
-                    int room = Math.max(1, (row - 18) / 9);
-                    for (int i = 0; i < Math.min(room, lines.size()); i++) {
-                        String line = i == room - 1 && lines.size() > room ? p.fit(lines.get(i) + " …", left - 14) : lines.get(i);
-                        p.text(line, x + 7, ry + 15 + i * 9, p.theme.muted());
+                    int from = Math.max(ry, top);
+                    int seen = Math.min(ry + row - 3, top + listH) - from;
+                    if (seen > 0) {
+                        boolean hot = ui.over(x, from, left, seen);
+                        p.box(x, ry, left, row - 3, hot ? p.theme.hover() : p.theme.panel(), hot ? Theme.BLUE : p.theme.line());
+                        p.text(editor.labels.get(e.title()), x + 7, ry + 5, p.theme.panelText());
+                        List<String> lines = Painter.wrap(p.host, editor.labels.get(e.about()), left - 14);
+                        for (int i = 0; i < Math.min(2, lines.size()); i++) {
+                            String line = i == 1 && lines.size() > 2 ? p.fit(lines.get(i) + " …", left - 14) : lines.get(i);
+                            p.text(line, x + 7, ry + 16 + i * 10, p.theme.muted());
+                        }
+                        if (hot) {
+                            ui.tip = editor.labels.get(e.about());
+                        }
+                        ui.zone(x, from, left, seen, () -> {
+                            close();
+                            editor.openExample(e);
+                            editor.toast(editor.labels.get(e.about()));
+                        });
                     }
-                    if (hot) {
-                        ui.tip = editor.labels.get(e.about());
-                    }
-                    ui.zone(x, ry, left, row - 3, () -> {
-                        close();
-                        editor.openExample(e);
-                        editor.toast(editor.labels.get(e.about()));
-                    });
                     ry += row;
                 }
+                p.c.unclip();
                 String tutorial = t("Tutorial starten", "Start tutorial");
                 ui.button(x, y + bh - 16, left, 18, Painter.PLAY, tutorial, Theme.BLUE, true, null, () -> {
                     close();

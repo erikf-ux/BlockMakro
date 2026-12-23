@@ -2,6 +2,7 @@ package de.blockmakro.core.ui;
 
 import de.blockmakro.core.Ids;
 import de.blockmakro.core.Lang;
+import de.blockmakro.core.Range;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.lib.Library;
 import de.blockmakro.core.model.Block;
@@ -88,7 +89,8 @@ final class Labels {
     /** Lesbarer Text für den gewählten Wert eines Felds. */
     String value(InputDef in, String v) {
         return switch (in.kind()) {
-            case NUM, TEXT -> v;
+            case NUM -> Range.tidy(v, lang);
+            case TEXT -> v;
             case BOOL -> "";
             case MENU -> get(in.optionLabel(v));
             case KEY -> host.keyName(v);

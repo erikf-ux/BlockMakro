@@ -13,9 +13,13 @@ import java.util.Set;
  */
 public final class Ids {
     public static final String ANY = "*";
+    /** Ausgewachsene Feldfrüchte. Geht nur bei Blöcken in der Welt. */
+    public static final String RIPE = "#ripe";
 
     /** Gruppen von Blöcken und Items für die Auswahlliste. */
     public static final Map<String, Txt> GROUPS = new LinkedHashMap<>();
+    /** Gruppen, die es nur bei Blöcken gibt. */
+    public static final Map<String, Txt> BLOCK_GROUPS = new LinkedHashMap<>();
     /** Gruppen, die es nur bei Items gibt. */
     public static final Map<String, Txt> ITEM_GROUPS = new LinkedHashMap<>();
     /** Gruppen von Mobs für die Auswahlliste. */
@@ -43,6 +47,7 @@ public final class Ids {
         GROUPS.put("#stone", Txt.of("Gestein (egal welches)", "Any stone"));
         GROUPS.put("#dirt", Txt.of("Erde (egal welche)", "Any dirt"));
         GROUPS.put("#crops", Txt.of("Feldfrucht (egal welche)", "Any crop"));
+        BLOCK_GROUPS.put(RIPE, Txt.of("Reife Pflanze (egal welche)", "Any ripe plant"));
         ITEM_GROUPS.put("#pickaxes", Txt.of("Spitzhacke (egal welche)", "Any pickaxe"));
         ITEM_GROUPS.put("#axes", Txt.of("Axt (egal welche)", "Any axe"));
         ITEM_GROUPS.put("#shovels", Txt.of("Schaufel (egal welche)", "Any shovel"));
@@ -60,12 +65,29 @@ public final class Ids {
 
     /** Name einer Gruppe oder null. */
     public static Txt group(String id) {
-        for (Map<String, Txt> groups : List.of(GROUPS, ITEM_GROUPS, MOB_GROUPS)) {
+        for (Map<String, Txt> groups : List.of(GROUPS, BLOCK_GROUPS, ITEM_GROUPS, MOB_GROUPS)) {
             if (groups.containsKey(id)) {
                 return groups.get(id);
             }
         }
         return null;
+    }
+
+    /** Wird diese Pflanze geerntet, wenn sie ausgewachsen ist? Ein reifer Kürbisstamm zum Beispiel nicht. */
+    public static boolean crop(String id) {
+        return CROPS.contains(id) || id.equals("cocoa");
+    }
+
+    /** Womit man eine Feldfrucht neu sät, null wenn das nicht geht. */
+    public static String seed(String crop) {
+        return switch (crop) {
+            case "wheat" -> "wheat_seeds";
+            case "carrots" -> "carrot";
+            case "potatoes" -> "potato";
+            case "beetroots" -> "beetroot_seeds";
+            case "nether_wart" -> "nether_wart";
+            default -> null;
+        };
     }
 
     /** Muss die Wegsuche diesen Block meiden? */

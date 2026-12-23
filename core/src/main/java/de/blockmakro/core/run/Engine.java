@@ -1,12 +1,11 @@
 package de.blockmakro.core.run;
 
-import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.Values;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.Wear;
 import de.blockmakro.core.model.Block;
-import de.blockmakro.core.model.Category;
+import de.blockmakro.core.model.Body;
 import de.blockmakro.core.model.InputDef;
 import de.blockmakro.core.model.Proc;
 import de.blockmakro.core.model.Project;
@@ -16,8 +15,11 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Führt ein Projekt Tick für Tick aus. Alle Skripte laufen abwechselnd im Spiel-Thread.
@@ -43,16 +45,24 @@ public final class Engine {
     private final Map<String, List<Object>> lists = new LinkedHashMap<>();
     private final List<Script> scripts = new ArrayList<>();
     private final Map<Block, Object> eventMemory = new HashMap<>();
+    private final Map<Block, Double> limits = new HashMap<>();
     private final Map<Integer, Long> glow = new HashMap<>();
     private final Set<GameApi.Key> held = EnumSet.noneOf(GameApi.Key.class);
-    private final Set<GameApi.Key> latched = EnumSet.noneOf(GameApi.Key.class);
-    /** Dauerabbau: welche Blöcke im Fadenkreuz abgebaut werden, null = aus. */
-    private String mining;
-    /** Der Block, der es eingeschaltet hat. Er leuchtet so lange. */
-    private int miningBy;
-    /** Baut gerade der Dauerabbau und nicht ein Block wie "baue ab"? */
-    private boolean digging;
+    /** Zufallszahlen für Bereiche und natürliche Bewegungen. */
+    public final Random random = new Random();
+    public final Natural natural = new Natural();
+    public final Head head;
+    public final Toggles toggles;
     private long minedAt;
+    /** Letzte Position, Laufrichtung in Grad und wie viele Ticks lang es trotz gedrückter Lauftaste nicht voranging. */
+    private double lastX;
+    private double lastZ;
+    private double walking = Double.NaN;
+    private int stuck;
+    private String heard = "";
+    /** Was das Makro selbst in den Chat geschrieben hat und wann. */
+    private String sent = "";
+    private long sentAt;
     private Project program = new Project("");
     private State state = State.IDLE;
     private Notice notice;
@@ -63,6 +73,8 @@ public final class Engine {
 
     public Engine(GameApi game) {
         this.game = game;
+        this.head = new Head(game, natural, random);
+        this.toggles = new Toggles(this);
     }
 
     // ---------------------------------------------------------------- Steuerung
@@ -127,10 +139,17 @@ public final class Engine {
         program.vars.forEach(v -> vars.put(v.name, 0.0));
         program.lists.forEach(v -> lists.put(v.name, new ArrayList<>()));
         eventMemory.clear();
+        limits.clear();
         glow.clear();
         notice = null;
         now = 0;
         minedAt = 0;
+        stuck = 0;
+        walking = Double.NaN;
+        heard = "";
+        sent = "";
+        natural.reset();
+        head.reset();
         timerStart = 0;
         state = State.RUNNING;
     }
@@ -175,9 +194,8 @@ public final class Engine {
             endTask(s);
         }
         scripts.clear();
+        toggles.reset();
         releaseAll();
-        latched.clear();
-        mining = null;
         stepping = false;
         listening = false;
         state = State.IDLE;
@@ -197,12 +215,15 @@ public final class Engine {
 
     private void releaseAll() {
         held.clear();
+        toggles.release();
         for (GameApi.Key k : GameApi.Key.values()) {
             game.key(k, false);
         }
         game.holdUse(false);
+        game.pressUse(false);
         game.stopMining();
-        digging = false;
+        walking = Double.NaN;
+        stuck = 0;
     }
 
     private void fail(Block block, Txt text) {
@@ -224,6 +245,8 @@ public final class Engine {
         }
         now++;
         held.clear();
+        head.beginTick();
+        watchProgress();
         if (!stepping || scripts.isEmpty()) {
             fireEvents();
         }
@@ -237,18 +260,34 @@ public final class Engine {
         if (state != State.RUNNING) {
             return;
         }
+        toggles.tick();
+        toggles.press(held);
         for (GameApi.Key k : GameApi.Key.values()) {
-            game.key(k, held.contains(k) || latched.contains(k));
+            game.key(k, held.contains(k));
         }
-        if (mining != null) {
-            keepDigging();
-        }
-        if (scripts.isEmpty() && !listening && mining == null) {
+        walking = game.yaw() + Toggles.angle(held);
+        boolean active = toggles.any() || busy(b -> b.legs);
+        head.endTick(mined() || active && !busy(b -> b.head), toggles.side(), toggles::keepsTarget);
+        if (scripts.isEmpty() && !listening && !toggles.any()) {
             halt();
             notice = new Notice(Txt.of("Fertig.", "Done."), false, 0);
         } else if (stepping && !scripts.isEmpty() && scripts.stream().allMatch(s -> s.stepped && s.task == null)) {
             pause();
         }
+    }
+
+    /** Merkt sich, wie lange die Figur schon trotz gedrückter Lauftaste nicht vorankommt. */
+    private void watchProgress() {
+        double a = Math.toRadians(walking);
+        double moved = (game.z() - lastZ) * Math.cos(a) - (game.x() - lastX) * Math.sin(a);
+        lastX = game.x();
+        lastZ = game.z();
+        stuck = moved < 0.02 ? stuck + 1 : 0; // steht sie absichtlich, ist moved NaN
+    }
+
+    /** So viele Ticks lang ging es zuletzt trotz gedrückter Lauftaste nicht voran. */
+    public int stuck() {
+        return stuck;
     }
 
     private void run(Script s) {
@@ -259,6 +298,13 @@ public final class Engine {
                 if (s.task != null) {
                     at = s.taskCtx.block;
                     glow.put(at.id, now);
+                    if (s.delay > 0) {
+                        s.delay--;
+                        return;
+                    }
+                    if (at.def.body == Body.STROLL && toggles.still()) {
+                        return; // erst fertig abbauen, dann weiterlaufen
+                    }
                     if (!s.task.tick(s.taskCtx)) {
                         return;
                     }
@@ -318,7 +364,10 @@ public final class Engine {
                 push(s, new Script.Frame(b.def.loop ? Script.Kind.LOOP : Script.Kind.IF, b,
                         b.branch[flow == Flow.BRANCH_0 ? 0 : 1], null));
             }
-            case TASK -> s.taskCtx = c;
+            case TASK -> {
+                s.taskCtx = c;
+                s.delay = natural.on && b.def.body != Body.NONE ? (int) Math.round(natural.delay.any(random) * 20) : 0;
+            }
             case WAIT -> {
                 return true;
             }
@@ -454,13 +503,23 @@ public final class Engine {
             try {
                 boolean fire = switch (hat.def.op) {
                     case "event.key" -> rises(hat, game.keyDown(c.menu("key")));
-                    case "event.health" -> rises(hat, game.stat("health") < c.num("n"));
-                    case "event.worn" -> rises(hat, Wear.percent(Wear.at(game, c.menu("what"))) < c.num("n"));
+                    case "event.health" -> rises(hat, game.stat("health") < limit(hat, c));
+                    case "event.worn" -> rises(hat, Wear.percent(Wear.at(game, c.menu("what"))) < limit(hat, c));
                     case "event.full" -> rises(hat, freeSlots() == 0);
+                    case "event.stuck" -> rises(hat, stuck > 0 && stuck >= limit(hat, c) * 20);
                     case "event.when" -> rises(hat, c.bool("c"));
+                    case "event.hurt" -> {
+                        double health = game.stat("health");
+                        Object before = eventMemory.put(hat, health);
+                        yield before instanceof Double d && health < d - 0.01;
+                    }
                     case "event.timer" -> {
-                        long every = Math.max(1, Math.round(c.num("n") * 20));
-                        yield now % every == 0;
+                        long due = eventMemory.get(hat) instanceof Long l ? l : 0;
+                        boolean ring = due > 0 && now >= due;
+                        if (due == 0 || ring) {
+                            eventMemory.put(hat, Math.max(now + 1, (ring ? due : 0) + Math.round(c.real("n") * 20)));
+                        }
+                        yield ring;
                     }
                     default -> false;
                 };
@@ -478,7 +537,16 @@ public final class Engine {
     /** Meldet nur den Moment, in dem etwas wahr wird. */
     private boolean rises(Block hat, boolean value) {
         boolean before = Boolean.TRUE.equals(eventMemory.put(hat, value));
-        return value && !before;
+        if (value && !before) {
+            limits.remove(hat);
+            return true;
+        }
+        return false;
+    }
+
+    /** Grenze eines Ereignisses. Bei "5 bis 10" gilt eine zufällige, bis das Ereignis eingetreten ist. */
+    private double limit(Block hat, Ctx c) {
+        return hat.plug.containsKey("n") ? c.num("n") : limits.computeIfAbsent(hat, h -> c.num("n"));
     }
 
     public int freeSlots() {
@@ -507,6 +575,39 @@ public final class Engine {
             }
         }
         return used;
+    }
+
+    /** Schreibt in den Chat. */
+    public void chat(String text) {
+        sent = text.toLowerCase(Locale.ROOT);
+        sentAt = now;
+        game.chat(text);
+    }
+
+    /**
+     * Eine Nachricht von jemand anderem oder vom Spiel stand im Chat. Was das Makro gerade selbst
+     * geschrieben hat, zählt nicht, auch wenn der Server es als Systemnachricht zurückschickt.
+     */
+    public void onHear(String text) {
+        boolean echo = !sent.isEmpty() && now - sentAt < 100 && text.toLowerCase(Locale.ROOT).contains(sent);
+        if (state != State.RUNNING || echo) {
+            return;
+        }
+        heard = text.length() > 500 ? text.substring(0, 500) : text;
+        String low = heard.toLowerCase(Locale.ROOT);
+        for (Block hat : program.scripts) {
+            String word = hat.lit.getOrDefault("text", "").trim().toLowerCase(Locale.ROOT);
+            if (hat.def.op.equals("event.heard") && !word.isEmpty() && low.contains(word)
+                    && now - (eventMemory.get(hat) instanceof Long l ? l : -100L) >= 20) {
+                eventMemory.put(hat, now); // höchstens einmal je Sekunde, sonst antworten sich zwei Makros endlos
+                spawn(hat, hat.next);
+            }
+        }
+    }
+
+    /** Letzte Chatnachricht, die {@link #onHear} gemeldet hat. */
+    public String heard() {
+        return heard;
     }
 
     /** Startet alle Skripte, die auf diese Nachricht warten. Laufende beginnen von vorn. */
@@ -541,19 +642,6 @@ public final class Engine {
         held.add(key);
     }
 
-    /** Hält eine Bewegungstaste, bis sie wieder gelöst wird. */
-    public void latch(GameApi.Key key, boolean down) {
-        if (down) {
-            latched.add(key);
-        } else {
-            latched.remove(key);
-        }
-    }
-
-    public boolean latched(GameApi.Key key) {
-        return latched.contains(key);
-    }
-
     /** Hält einen Tick lang die linke Maustaste, auch wenn mehrere Skripte es zugleich wollen nur einmal. */
     public void mine() {
         if (minedAt != now) {
@@ -562,56 +650,25 @@ public final class Engine {
         }
     }
 
-    /**
-     * Schaltet den Dauerabbau: Alles Passende im Fadenkreuz wird abgebaut, bis es wieder aus ist.
-     *
-     * @param only Kennung, Gruppe oder * für alles, null schaltet aus
-     */
-    public void keepMining(String only, Block by) {
-        mining = only;
-        miningBy = by.id;
-        if (only == null && digging) {
-            digging = false;
-            game.stopMining();
-        }
+    /** Wurde in diesem Tick schon abgebaut? */
+    boolean mined() {
+        return minedAt == now;
     }
 
-    public boolean keepsMining() {
-        return mining != null;
+    void glow(int blockId) {
+        glow.put(blockId, now);
     }
 
-    private void keepDigging() {
-        glow.put(miningBy, now);
-        if (minedAt == now) {
-            digging = false; // ein Block baut gerade selbst ab
-        } else if (!handsBusy() && !game.using() && game.containerSize() < 0 && fits(game.target())) {
-            digging = true;
-            mine();
-        } else if (digging) {
-            digging = false;
-            game.stopMining();
-        }
+    /** Braucht gerade ein Block etwas Bestimmtes von der Figur, zum Beispiel die Hände? */
+    boolean busy(Predicate<Body> part) {
+        return scripts.stream().anyMatch(s -> s.task != null && part.test(s.taskCtx.block.def.body));
     }
 
-    /** Braucht gerade ein Block die Hände, zum Beispiel zum Platzieren oder Essen? */
-    private boolean handsBusy() {
-        for (Script s : scripts) {
-            if (s.task != null) {
-                Category cat = s.taskCtx.block.def.cat;
-                if (cat == Category.ACTION || cat == Category.INVENTORY) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean fits(GameApi.Hit hit) {
-        if (hit == null || !hit.isBlock()) {
-            return false;
-        }
-        GameApi.BlockInfo b = game.block(hit.x(), hit.y(), hit.z());
-        return Ids.matches(mining, b.id()) && (b.hardness() >= 0 || game.creative());
+    /** Beendet das Makro und verlässt die Welt. */
+    public void leave() {
+        halt();
+        notice = new Notice(Txt.of("Das Makro hat die Welt verlassen.", "The macro left the world."), false, 0);
+        game.leave();
     }
 
     public Object var(String name) {

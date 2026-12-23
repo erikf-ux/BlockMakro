@@ -35,6 +35,8 @@ public final class BlockDef {
     public final boolean loop;
     /** Im Einsteigermodus sichtbar. */
     public final boolean easy;
+    /** Was der Block von der Figur braucht, solange er läuft. */
+    public final Body body;
     public final Cmd cmd;
     public final Eval eval;
 
@@ -42,7 +44,7 @@ public final class BlockDef {
     private final List<List<Object>> tokensEn = new ArrayList<>();
 
     public BlockDef(String op, Category cat, Shape shape, List<Txt> rows, Txt help, List<InputDef> inputs,
-            int branches, boolean loop, boolean easy, Cmd cmd, Eval eval) {
+            int branches, boolean loop, boolean easy, Body body, Cmd cmd, Eval eval) {
         this.op = op;
         this.cat = cat;
         this.shape = shape;
@@ -52,6 +54,7 @@ public final class BlockDef {
         this.branches = branches;
         this.loop = loop;
         this.easy = easy;
+        this.body = body;
         this.cmd = cmd;
         this.eval = eval;
         for (Txt row : rows) {
@@ -67,7 +70,7 @@ public final class BlockDef {
                 List.of(Txt.of("unbekannter Block: " + name, "unknown block: " + name)),
                 Txt.of("Diesen Block kennt deine Fassung der Mod nicht. Er bleibt im Projekt erhalten.",
                         "Your version of the mod does not know this block. It stays in the project."),
-                List.of(), 0, false, false, null, null);
+                List.of(), 0, false, false, Body.NONE, null, null);
     }
 
     public boolean isUnknown() {

@@ -25,8 +25,9 @@ final class Field {
         return new Field(text, max, c -> c >= 32 && c != 127);
     }
 
+    /** Für Zahlen und Bereiche wie "2 bis 5". Andere Buchstaben als in "bis" und "to" kommen nicht an. */
     static Field number(String text) {
-        return new Field(text, 12, c -> c >= '0' && c <= '9' || c == '-' || c == '.' || c == ',');
+        return new Field(text, 24, c -> c >= '0' && c <= '9' || "-+., –…bisoBISOtT".indexOf(c) >= 0);
     }
 
     void clear() {

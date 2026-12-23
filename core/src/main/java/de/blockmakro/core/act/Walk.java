@@ -4,7 +4,11 @@ import de.blockmakro.core.game.GameApi;
 import de.blockmakro.core.game.GameApi.Key;
 import de.blockmakro.core.run.Ctx;
 import de.blockmakro.core.run.Engine;
+import de.blockmakro.core.run.Head;
 import de.blockmakro.core.run.Task;
+import de.blockmakro.core.run.Toggles;
+import java.util.Random;
+import java.util.function.Predicate;
 
 /** Laufen, Springen und Drehen. */
 public final class Walk {
@@ -12,6 +16,17 @@ public final class Walk {
     private static final double GLIDE = 1.2;
 
     private Walk() {
+    }
+
+    /** So genau hält die Figur in der Blockmitte an. */
+    static final double STOP = 0.12;
+
+    /**
+     * Kleine Ungenauigkeit beim Stehenbleiben, wenn natürliche Bewegungen an sind. Zusammen mit {@link #STOP}
+     * bleibt sie unter 0,2. Sonst stünde die Figur noch auf der Kante des Blocks davor und fiele keine Stufe hinunter.
+     */
+    static double stray(Engine e) {
+        return e.natural.on ? (e.random.nextDouble() - 0.5) * 0.14 : 0;
     }
 
     /** Läuft auf geradem Weg zu einem Punkt, ohne die Blickrichtung zu ändern. */
@@ -61,8 +76,9 @@ public final class Walk {
             }
             // Ein kurzer Tastendruck schiebt die Figur gut 0,2 Blöcke weit, geduckt nur 0,07.
             // Das letzte Stück geht deshalb geduckt. Ducken wirkt erst einen Tick später.
+            // Kommt sie so nicht voran, steht sie an einer Kante. Geduckt ginge es dort nie hinunter.
             double tap = 0.11;
-            if (distance < 0.3 && (sneaking > 0 || speed < 0.03)) {
+            if (distance < 0.3 && idle < 8 && (sneaking > 0 || speed < 0.03)) {
                 e.hold(Key.SNEAK);
                 if (sneaking++ < 1) {
                     return false;
@@ -107,14 +123,15 @@ public final class Walk {
                         case "left" -> 3;
                         default -> 0;
                     };
-                    int facing = View.facing(g);
-                    if (Math.abs(View.wrap(g.yaw() - facing * 90)) < 8) {
+                    double yaw = c.engine.head.yaw();
+                    int facing = View.facing(yaw);
+                    if (Math.abs(Head.wrap(yaw - facing * 90)) < 8) {
                         int d = (facing + side) % 4;
-                        way = new Straight(Math.floor(g.x()) + 0.5 + View.DX[d] * blocks,
-                                Math.floor(g.z()) + 0.5 + View.DZ[d] * blocks, 0.12);
+                        way = new Straight(Math.floor(g.x()) + 0.5 + View.DX[d] * blocks + stray(c.engine),
+                                Math.floor(g.z()) + 0.5 + View.DZ[d] * blocks + stray(c.engine), STOP);
                     } else {
-                        double a = Math.toRadians(g.yaw() + side * 90);
-                        way = new Straight(g.x() - Math.sin(a) * blocks, g.z() + Math.cos(a) * blocks, 0.12);
+                        double a = Math.toRadians(yaw + side * 90);
+                        way = new Straight(g.x() - Math.sin(a) * blocks, g.z() + Math.cos(a) * blocks, STOP);
                     }
                 }
                 arrived = way.tick(g, c.engine);
@@ -138,13 +155,8 @@ public final class Walk {
         };
     }
 
-    public static Key key(String direction) {
-        return switch (direction) {
-            case "back" -> Key.BACK;
-            case "left" -> Key.LEFT;
-            case "right" -> Key.RIGHT;
-            default -> Key.FORWARD;
-        };
+    private static void press(Engine e, String direction) {
+        Toggles.keys(direction).forEach(e::hold);
     }
 
     public static Task seconds(String direction, double seconds) {
@@ -156,9 +168,20 @@ public final class Walk {
                 if (left-- <= 0) {
                     return true;
                 }
-                c.engine.hold(key(direction));
+                press(c.engine, direction);
                 return false;
             }
+        };
+    }
+
+    /** Läuft, bis die Bedingung stimmt oder es drei Sekunden lang nicht vorangeht. */
+    public static Task until(String direction, Predicate<Ctx> done) {
+        return c -> {
+            if (done.test(c) || c.engine.stuck() >= 60) {
+                return true;
+            }
+            press(c.engine, direction);
+            return false;
         };
     }
 
@@ -189,38 +212,84 @@ public final class Walk {
     }
 
     public static Task turn(double yaw, double pitch) {
-        return c -> View.turn(c.game, yaw, pitch);
+        return c -> c.engine.head.turn(yaw, pitch);
     }
 
     /** Dreht sich um einen Winkel, gerechnet ab dem Moment, in dem der Block startet. */
     public static Task turnBy(double yaw, double pitch) {
         return new Task() {
-            private double toYaw;
+            private double toYaw = Double.NaN;
             private double toPitch;
-            private double left = Double.NaN;
 
             @Override
             public boolean tick(Ctx c) {
-                GameApi g = c.game;
-                if (Double.isNaN(left)) {
-                    left = yaw;
-                    toPitch = Math.max(-90, Math.min(90, g.pitch() + pitch));
-                    toYaw = g.yaw();
+                Head h = c.engine.head;
+                if (Double.isNaN(toYaw)) {
+                    double now = c.game.yaw();
+                    toYaw = now + Head.wrap(h.yaw() - now) + yaw;
+                    toPitch = h.pitch() + pitch;
                 }
-                // Drehungen ab 180 Grad in Teilen, sonst wäre die Richtung nicht eindeutig.
-                double part = Math.max(-120, Math.min(120, left));
-                if (View.turn(g, toYaw + part, toPitch)) {
-                    toYaw += part;
-                    left -= part;
-                    return Math.abs(left) < 0.01;
-                }
-                return false;
+                return h.turnFar(toYaw, toPitch);
             }
         };
     }
 
-    public static Task lookAt(double x, double y, double z) {
-        return c -> View.turnTo(c.game, new double[] {x, y, z});
+    /** Schaut auf einen Block, mit natürlichen Bewegungen nicht immer genau auf die Mitte. */
+    public static Task lookAt(int x, int y, int z) {
+        return new Task() {
+            private double[] point;
+
+            @Override
+            public boolean tick(Ctx c) {
+                if (point == null) {
+                    point = new double[] {x + 0.5 + 3 * stray(c.engine), y + 0.5 + 3 * stray(c.engine), z + 0.5 + 3 * stray(c.engine)};
+                }
+                return View.aim(c.engine, point);
+            }
+        };
+    }
+
+    /** Schaut ein- oder zweimal kurz woandershin und dann wieder in die alte Richtung. */
+    public static Task glance() {
+        return new Task() {
+            private double yaw = Double.NaN;
+            private double pitch;
+            private double toYaw;
+            private double toPitch;
+            private int looks;
+            private int rest;
+
+            @Override
+            public boolean tick(Ctx c) {
+                Random random = c.engine.random;
+                if (Double.isNaN(yaw)) {
+                    yaw = c.engine.head.yaw();
+                    pitch = c.engine.head.pitch();
+                    looks = 2 + random.nextInt(2);
+                    next(random);
+                }
+                if (rest > 0) {
+                    rest--;
+                    return false;
+                }
+                if (!c.engine.head.turn(toYaw, toPitch)) {
+                    return false;
+                }
+                if (looks == 0) {
+                    return true;
+                }
+                rest = 3 + random.nextInt(12);
+                next(random);
+                return false;
+            }
+
+            private void next(Random random) {
+                boolean back = --looks == 0;
+                double side = (20 + random.nextInt(41)) * (random.nextBoolean() ? 1 : -1);
+                toYaw = back ? yaw : yaw + side;
+                toPitch = back ? pitch : Math.max(-60, Math.min(60, pitch - 15 + random.nextInt(31)));
+            }
+        };
     }
 
     public static Task pause(double seconds) {

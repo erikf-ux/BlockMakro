@@ -46,6 +46,25 @@ public final class SimGame implements GameApi {
     public int ticks;
     public int mined;
     public double maxTurn;
+    public final Set<String> states = new HashSet<>();
+    public String dimension = "overworld";
+    public boolean left;
+    /** Rechtsklicks: insgesamt und auf welche Mobs. */
+    public int clicks;
+    public final List<String> clicked = new ArrayList<>();
+    public final List<String> struck = new ArrayList<>();
+    /** So viele Ticks braucht die Waffe zum Ausholen. */
+    public int swing = 1;
+    /** Ticks bis zum nächsten Biss, -1 heißt: hier ist kein Wasser. */
+    public int biteAfter = 40;
+    public int casts;
+    /** Angebote des Händlers: Ware, Menge, Preis-Item, Preis, wie oft noch. */
+    public final List<Object[]> offers = new ArrayList<>();
+    public boolean traderOpen;
+    private int bobber = -1;
+    private int swung = -100;
+    private boolean pressing;
+    private int pressDelay;
     private boolean sneaking;
     private boolean bumped;
     private double progress;
@@ -139,7 +158,15 @@ public final class SimGame implements GameApi {
                 collect(m.id());
             }
         }
-        if (useDown) {
+        if (bobber >= 0) {
+            bobber++;
+        }
+        pressDelay = Math.max(0, pressDelay - 1);
+        if (pressing && pressDelay == 0) {
+            pressDelay = 4;
+            use();
+        }
+        if (useDown || pressing) {
             if (using > 0 && --using == 0) {
                 food = Math.min(20, food + 5);
                 take(selected, 1);
@@ -313,6 +340,27 @@ public final class SimGame implements GameApi {
     @Override
     public double stat(String name) {
         return name.equals("food") ? food : name.equals("health") ? health : 0;
+    }
+
+    @Override
+    public boolean is(String state) {
+        return switch (state) {
+            case "water" -> inWater();
+            case "ground" -> ground;
+            case "sneak" -> sneaking;
+            default -> states.contains(state);
+        };
+    }
+
+    @Override
+    public String dimension() {
+        return dimension;
+    }
+
+    @Override
+    public void leave() {
+        left = true;
+        alive = false;
     }
 
     @Override
@@ -507,8 +555,30 @@ public final class SimGame implements GameApi {
 
     @Override
     public void use() {
+        clicks++;
         Hit h = target();
-        if (h == null || !h.isBlock()) {
+        if (h != null && !h.isBlock()) {
+            clicked.add(h.mob().id());
+            traderOpen |= h.mob().id().equals("villager");
+            return;
+        }
+        if (inv[selected].id().equals("fishing_rod")) {
+            if (bobber < 0) {
+                casts++;
+                bobber = 0;
+            } else {
+                if (bobber() == 1) {
+                    collect("cod");
+                }
+                bobber = -1;
+            }
+            return;
+        }
+        if (inv[selected].food() && food < 20) {
+            using = 32;
+            return;
+        }
+        if (h == null) {
             return;
         }
         if (block(h.x(), h.y(), h.z()).interactive() && !sneaking) {
@@ -543,6 +613,20 @@ public final class SimGame implements GameApi {
     }
 
     @Override
+    public void pressUse(boolean down) {
+        pressing = down;
+    }
+
+    public boolean pressing() {
+        return pressing;
+    }
+
+    @Override
+    public int bobber() {
+        return bobber < 0 ? -1 : biteAfter >= 0 && bobber >= biteAfter && bobber < biteAfter + 30 ? 1 : 0;
+    }
+
+    @Override
     public void holdUse(boolean down) {
         useDown = down;
     }
@@ -554,15 +638,17 @@ public final class SimGame implements GameApi {
 
     @Override
     public void hit() {
+        swung = ticks;
         Hit h = target();
         if (h != null && h.mob() != null) {
+            struck.add(h.mob().id());
             mobs.removeIf(m -> m.handle() == h.mob().handle());
         }
     }
 
     @Override
     public double hitReady() {
-        return 1;
+        return Math.min(1, (ticks - swung) / (double) swing);
     }
 
     @Override
@@ -588,6 +674,14 @@ public final class SimGame implements GameApi {
     }
 
     @Override
+    public Armor armor(int slot) {
+        String id = inv[slot].id();
+        double points = id.startsWith("diamond") ? 3 : id.startsWith("iron") ? 2 : id.startsWith("leather") ? 1 : 0;
+        return id.endsWith("_helmet") ? new Armor(39, points) : id.endsWith("_chestplate") ? new Armor(38, points)
+                : id.endsWith("_boots") ? new Armor(36, points) : null;
+    }
+
+    @Override
     public void drop(int slot, boolean all) {
         take(slot, all ? 64 : 1);
     }
@@ -610,8 +704,34 @@ public final class SimGame implements GameApi {
     }
 
     @Override
+    public Trade trade(int offer) {
+        if (!traderOpen) {
+            return Trade.NOT_OPEN;
+        }
+        if (offer < 0 || offer >= offers.size()) {
+            return Trade.NO_OFFER;
+        }
+        Object[] o = offers.get(offer);
+        if ((int) o[4] <= 0) {
+            return Trade.SOLD_OUT;
+        }
+        for (int i = 0; i < 36; i++) {
+            if (inv[i].id().equals(o[2]) && inv[i].count() >= (int) o[3]) {
+                deal = o;
+                paid = i;
+                crafted = new Item((String) o[0], (int) o[1], 0, 0, false);
+                return Trade.OK;
+            }
+        }
+        return Trade.MISSING;
+    }
+
+    private Object[] deal;
+    private int paid;
+
+    @Override
     public int containerSize() {
-        return chestOpen ? 27 : -1;
+        return chestOpen ? 27 : traderOpen ? 3 : -1;
     }
 
     @Override
@@ -644,6 +764,7 @@ public final class SimGame implements GameApi {
     @Override
     public void closeContainer() {
         chestOpen = false;
+        traderOpen = false;
     }
 
     @Override
@@ -668,6 +789,19 @@ public final class SimGame implements GameApi {
 
     @Override
     public void takeCraft() {
+        if (deal != null) {
+            // Umschalt-Klick tauscht wie im Original weiter, bis die ausgelegte Ware weg ist.
+            while (inv[paid].count() >= (int) deal[3] && inv[paid].id().equals(deal[2]) && (int) deal[4] > 0) {
+                take(paid, (int) deal[3]);
+                deal[4] = (int) deal[4] - 1;
+                for (int i = 0; i < crafted.count(); i++) {
+                    collect(crafted.id());
+                }
+            }
+            deal = null;
+            crafted = Item.EMPTY;
+            return;
+        }
         for (int i = 0; i < crafted.count(); i++) {
             collect(crafted.id());
         }

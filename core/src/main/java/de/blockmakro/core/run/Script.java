@@ -38,6 +38,8 @@ public final class Script {
     final Deque<Frame> stack = new ArrayDeque<>();
     Task task;
     Ctx taskCtx;
+    /** So viele Ticks zögert die Figur noch, bevor die Handlung beginnt. */
+    int delay;
     /** Zählt jede Änderung an Variablen und Listen, siehe {@link Engine}. */
     long data;
     boolean done;

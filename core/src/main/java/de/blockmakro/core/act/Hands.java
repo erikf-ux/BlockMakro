@@ -62,10 +62,15 @@ public final class Hands {
         if (slot == g.slot()) {
             return true;
         }
-        if (slot < 9) {
-            g.slot(slot);
-            return false;
+        int hotbar = slot < 9 ? slot : toHotbar(g, slot);
+        if (hotbar != g.slot()) {
+            g.slot(hotbar);
         }
+        return false;
+    }
+
+    /** Holt ein Item aus dem Rucksack in die Schnellleiste, möglichst auf einen leeren Platz. */
+    static int toHotbar(GameApi g, int slot) {
         int hotbar = g.slot();
         for (int i = 0; i < 9; i++) {
             if (g.item(i).empty()) {
@@ -74,10 +79,7 @@ public final class Hands {
             }
         }
         g.swap(slot, hotbar);
-        if (hotbar != g.slot()) {
-            g.slot(hotbar);
-        }
-        return false;
+        return hotbar;
     }
 
     public static boolean holdItem(GameApi g, String pattern) {

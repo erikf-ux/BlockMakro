@@ -123,7 +123,7 @@ public class ToolTest {
         k.engine.start(old);
         k.more(5);
         assertEquals("40", g.said.get(0));
-        assertTrue(k.engine.latched(de.blockmakro.core.game.GameApi.Key.SNEAK));
+        assertTrue(k.engine.toggles.key(de.blockmakro.core.game.GameApi.Key.SNEAK));
     }
 
     // ---------------------------------------------------------------- Dauerabbau
@@ -144,7 +144,7 @@ public class ToolTest {
         k.engine.stop(null);
         wall("stone", 1, 1);
         k.more(40);
-        assertFalse(k.engine.keepsMining());
+        assertFalse(k.engine.toggles.on(de.blockmakro.core.run.Toggles.Kind.MINE));
         assertEquals("nach dem Stopp ist Schluss", "stone", g.id(0, 65, 1));
     }
 

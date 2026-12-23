@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.game.GameApi;
+import de.blockmakro.mc.mixin.FishingHookAccessor;
 import de.blockmakro.mc.mixin.MinecraftInvoker;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,6 +17,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
@@ -23,6 +25,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
@@ -37,11 +40,13 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
@@ -53,6 +58,9 @@ import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
@@ -72,11 +80,17 @@ import org.lwjgl.glfw.GLFW;
  * Spieler mit Maus und Tastatur, also mit normaler Reichweite, Abbauzeit und Laufgeschwindigkeit.
  */
 public final class McGame implements GameApi {
+    /** Ergebnisfeld im Fenster eines Händlers, davor liegen die zwei Felder für die Ware. */
+    private static final int RESULT_OF_TRADE = 2;
+
     private final Minecraft mc = Minecraft.getInstance();
     private final Set<Key> pressed = EnumSet.noneOf(Key.class);
     private final Map<BlockState, BlockInfo> infos = new IdentityHashMap<>();
     private boolean mining;
     private boolean holdingUse;
+    private boolean pressingUse;
+    private int useDelay;
+    private boolean saying;
     private boolean turning;
     private float fromYaw;
     private float fromPitch;
@@ -188,6 +202,22 @@ public final class McGame implements GameApi {
         };
     }
 
+    @Override
+    public boolean is(String state) {
+        LocalPlayer p = mc.player;
+        return switch (state) {
+            case "water" -> p.isInWater();
+            case "diving" -> p.isUnderWater();
+            case "ground" -> p.onGround();
+            case "sneak" -> p.isShiftKeyDown();
+            case "sprint" -> p.isSprinting();
+            case "fire" -> p.isOnFire();
+            case "ride" -> p.isPassenger();
+            case "sleep" -> p.isSleeping();
+            default -> false;
+        };
+    }
+
     private KeyMapping mapping(Key key) {
         return switch (key) {
             case FORWARD -> mc.options.keyUp;
@@ -204,12 +234,16 @@ public final class McGame implements GameApi {
     public void key(Key key, boolean down) {
         KeyMapping m = mapping(key);
         if (down) {
-            if (!m.isDown()) {
-                m.setDown(true);
-            }
+            press(m);
             pressed.add(key);
         } else if (pressed.remove(key)) {
             release(m);
+        }
+    }
+
+    private static void press(KeyMapping m) {
+        if (!m.isDown()) {
+            m.setDown(true); // bei "Umschalten" in den Optionen würde ein zweiter Druck wieder loslassen
         }
     }
 
@@ -298,6 +332,21 @@ public final class McGame implements GameApi {
     @Override
     public boolean raining() {
         return mc.level.isRaining();
+    }
+
+    @Override
+    public String dimension() {
+        return Names.shorten(mc.level.dimension().identifier());
+    }
+
+    @Override
+    public void leave() {
+        // Erst nach diesem Tick, denn danach gibt es keine Welt mehr.
+        mc.schedule(() -> {
+            if (mc.level != null) {
+                mc.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE);
+            }
+        });
     }
 
     @Override
@@ -413,20 +462,58 @@ public final class McGame implements GameApi {
     @Override
     public void holdUse(boolean down) {
         if (down) {
-            if (!mc.player.isUsingItem()
-                    && mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND) instanceof InteractionResult.Success s
-                    && s.swingSource() == InteractionResult.SwingSource.CLIENT) {
-                mc.player.swing(InteractionHand.MAIN_HAND);
+            // Benutzt nur das Item. Ein normaler Rechtsklick würde zum Beispiel die Truhe vor der Figur öffnen,
+            // deshalb darf das Spiel in dieser Zeit nicht von selbst klicken.
+            ((MinecraftInvoker) mc).blockmakro$setRightClickDelay(4);
+            if (!mc.player.isUsingItem() && useDelay-- <= 0) {
+                useDelay = 3;
+                if (mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND) instanceof InteractionResult.Success s
+                        && s.swingSource() == InteractionResult.SwingSource.CLIENT) {
+                    mc.player.swing(InteractionHand.MAIN_HAND);
+                }
             }
-            mc.options.keyUse.setDown(true);
+            press(mc.options.keyUse);
             holdingUse = true;
         } else if (holdingUse) {
             holdingUse = false;
-            mc.options.keyUse.setDown(false);
-            if (mc.player != null && mc.gameMode != null && mc.player.isUsingItem()) {
-                mc.gameMode.releaseUsingItem(mc.player);
-            }
+            useDelay = 0;
+            letGo();
         }
+    }
+
+    @Override
+    public void pressUse(boolean down) {
+        if (down) {
+            pressingUse = true;
+            press(mc.options.keyUse);
+            // Ohne offenes Fenster klickt das Spiel selbst alle vier Ticks, solange die Taste unten ist.
+            if (mc.screen != null && !mc.player.isUsingItem() && useDelay-- <= 0) {
+                useDelay = 3;
+                use();
+            }
+        } else if (pressingUse) {
+            pressingUse = false;
+            useDelay = 0;
+            letGo();
+        }
+    }
+
+    /** Lässt die rechte Maustaste los. Ein gespannter Bogen schießt dann. */
+    private void letGo() {
+        release(mc.options.keyUse);
+        if (mc.player != null && mc.gameMode != null && mc.player.isUsingItem() && !mc.options.keyUse.isDown()) {
+            mc.gameMode.releaseUsingItem(mc.player);
+        }
+    }
+
+    @Override
+    public int bobber() {
+        FishingHook hook = mc.player.fishing;
+        if (hook == null || hook.isRemoved()) {
+            return -1;
+        }
+        // Hängt ein Mob am Haken, beißt nie ein Fisch an. Dann wird auch eingeholt.
+        return ((FishingHookAccessor) hook).blockmakro$biting() || hook.getHookedIn() != null ? 1 : 0;
     }
 
     @Override
@@ -494,6 +581,27 @@ public final class McGame implements GameApi {
     @Override
     public void swap(int slot, int hotbar) {
         click(menuSlot(mc.player.containerMenu, slot), hotbar, ClickType.SWAP);
+    }
+
+    @Override
+    public Armor armor(int slot) {
+        ItemStack stack = mc.player.getInventory().getItem(slot);
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        if (equippable == null) {
+            return null;
+        }
+        EquipmentSlot body = equippable.slot();
+        int at = switch (body) {
+            case FEET -> 36;
+            case LEGS -> 37;
+            case CHEST -> 38;
+            case HEAD -> 39;
+            default -> -1;
+        };
+        ItemAttributeModifiers mods = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+        double points = mods.compute(Attributes.ARMOR, 0, body) + 0.5 * mods.compute(Attributes.ARMOR_TOUGHNESS, 0, body);
+        // Jede Stufe „Schutz“ hält etwa so viel ab wie ein Rüstungspunkt.
+        return at < 0 ? null : new Armor(at, points + (points > 0 ? level(stack, Enchantments.PROTECTION) : 0));
     }
 
     @Override
@@ -603,21 +711,67 @@ public final class McGame implements GameApi {
     }
 
     @Override
-    public Item craftResult() {
+    public Trade trade(int offer) {
+        if (!(mc.player.containerMenu instanceof MerchantMenu menu) || menu.getOffers().isEmpty()) {
+            return Trade.NOT_OPEN; // die Angebote kommen kurz nach dem Fenster an
+        }
+        MerchantOffers offers = menu.getOffers();
+        if (offer < 0 || offer >= offers.size()) {
+            return Trade.NO_OFFER;
+        }
+        MerchantOffer o = offers.get(offer);
+        if (o.isOutOfStock()) {
+            return Trade.SOLD_OUT;
+        }
+        if (!owns(menu, o.getCostA()) || !owns(menu, o.getCostB())) {
+            return Trade.MISSING;
+        }
+        menu.setSelectionHint(offer);
+        menu.tryMoveItems(offer);
+        mc.player.connection.send(new ServerboundSelectTradePacket(offer));
+        return Trade.OK;
+    }
+
+    /** Reicht die Ware im Inventar und in den beiden Feldern des Händlers für diesen Preis? */
+    private static boolean owns(MerchantMenu menu, ItemStack price) {
+        int count = 0;
+        for (Slot s : menu.slots) {
+            count += s.index != RESULT_OF_TRADE && ItemStack.isSameItem(s.getItem(), price) ? s.getItem().getCount() : 0;
+        }
+        return price.isEmpty() || count >= price.getCount();
+    }
+
+    private int resultSlot() {
         AbstractContainerMenu menu = mc.player.containerMenu;
-        return menu instanceof CraftingMenu || menu instanceof InventoryMenu ? item(menu.getSlot(0).getItem()) : Item.EMPTY;
+        return menu instanceof CraftingMenu || menu instanceof InventoryMenu ? 0 : menu instanceof MerchantMenu ? RESULT_OF_TRADE : -1;
+    }
+
+    @Override
+    public Item craftResult() {
+        int slot = resultSlot();
+        return slot < 0 ? Item.EMPTY : item(mc.player.containerMenu.getSlot(slot).getItem());
     }
 
     @Override
     public void takeCraft() {
-        click(0, 0, ClickType.QUICK_MOVE);
+        click(resultSlot(), 0, ClickType.QUICK_MOVE);
     }
 
     // ---------------------------------------------------------------- Ausgabe
 
     @Override
     public void say(String text) {
-        mc.player.displayClientMessage(Component.literal(text), false);
+        saying = true;
+        try {
+            mc.player.displayClientMessage(Component.literal(text), false);
+        } finally {
+            saying = false;
+        }
+    }
+
+    /** Zeigt das Makro gerade selbst etwas im Chat an? Darauf soll es nicht reagieren. */
+    boolean isSaying() {
+        return saying;
     }
 
     @Override

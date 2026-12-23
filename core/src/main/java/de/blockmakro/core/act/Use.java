@@ -8,8 +8,10 @@ import de.blockmakro.core.game.GameApi.Hit;
 import de.blockmakro.core.game.GameApi.Key;
 import de.blockmakro.core.game.GameApi.Mob;
 import de.blockmakro.core.run.Ctx;
+import de.blockmakro.core.run.Engine;
 import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Task;
+import java.util.Set;
 
 /** Alles mit der rechten Maustaste und der Waffe: platzieren, benutzen, essen, angreifen. */
 public final class Use {
@@ -20,6 +22,7 @@ public final class Use {
     public static Task click(String where) {
         return new Task() {
             private int[] pos;
+            private double[] aim;
             private int idle;
 
             @Override
@@ -37,8 +40,10 @@ public final class Use {
                     g.use();
                     return true;
                 }
-                double[] aim = Dig.aim(g, pos);
-                if (aim == null || View.turnTo(g, aim) && ++idle > 20) {
+                if (aim == null || idle % 5 == 4) {
+                    aim = Dig.aim(c.engine, pos);
+                }
+                if (aim == null || View.aim(c.engine, aim) && ++idle > 20) {
                     throw new MacroError("Da ist nichts, was du anklicken kannst.", "There is nothing to click there.");
                 }
                 return false;
@@ -56,19 +61,28 @@ public final class Use {
                 if (left-- <= 0) {
                     return true;
                 }
-                c.game.holdUse(true);
+                c.game.pressUse(true);
                 return false;
             }
 
             @Override
             public void end(Ctx c) {
-                c.game.holdUse(false);
+                c.game.pressUse(false);
             }
         };
     }
 
     public static Task place(String item, String where) {
-        return new Place(item, where);
+        return new Place(item, where, null);
+    }
+
+    public static Task placeAt(String item, int x, int y, int z) {
+        return new Place(item, null, new int[] {x, y, z});
+    }
+
+    /** Sieht man von hier eine Fläche, an die man an dieser Stelle bauen kann? */
+    static boolean canPlace(GameApi g, int[] pos) {
+        return new Place(null, null, pos).support(g) >= 0;
     }
 
     private static final class Place implements Task {
@@ -79,10 +93,13 @@ public final class Use {
         private int wait;
         private int idle;
         private int sneaking;
+        private int aimedFace = -1;
+        private double[] aim;
 
-        Place(String item, String where) {
+        Place(String item, String where, int[] pos) {
             this.item = item;
             this.where = where;
+            this.pos = pos;
         }
 
         @Override
@@ -131,10 +148,34 @@ public final class Use {
                 wait = 4;
                 return false;
             }
-            if (View.turnTo(g, facePoint(face)) && ++idle > 20) {
+            if (face != aimedFace || idle == 5) {
+                aim = idle == 5 ? facePoint(face) : anyPoint(c.engine, face);
+                aimedFace = face;
+            }
+            if (View.aim(c.engine, aim) && ++idle > 20) {
                 throw new MacroError("Du kannst die Stelle von hier nicht sehen.", "You cannot see that spot from here.");
             }
             return false;
+        }
+
+        /** Mit natürlichen Bewegungen klickt die Figur nicht immer genau in die Mitte der Fläche. */
+        private double[] anyPoint(Engine e, int face) {
+            int[] n = neighbour(face);
+            for (int i = 0; i < 8 && e.natural.on; i++) {
+                double[] at = facePoint(face);
+                for (int axis = 0; axis < 3; axis++) {
+                    at[axis] += GameApi.FACES[face][axis] == 0 ? (e.random.nextDouble() - 0.5) * 0.6 : 0;
+                }
+                if (shows(e.game, at, n, face)) {
+                    return at;
+                }
+            }
+            return facePoint(face);
+        }
+
+        private static boolean shows(GameApi g, double[] at, int[] n, int face) {
+            Hit h = g.ray(at[0], at[1], at[2]);
+            return h != null && h.at(n[0], n[1], n[2]) && h.face() == (face ^ 1);
         }
 
         private int[] spot(GameApi g) {
@@ -171,9 +212,7 @@ public final class Use {
                 if (b.replaceable() || b.empty()) {
                     continue;
                 }
-                double[] at = facePoint(face);
-                Hit h = g.ray(at[0], at[1], at[2]);
-                if (h != null && h.at(n[0], n[1], n[2]) && h.face() == (face ^ 1)) {
+                if (shows(g, facePoint(face), n, face)) {
                     return face;
                 }
             }
@@ -222,6 +261,42 @@ public final class Use {
         };
     }
 
+    /**
+     * Nimmt ein Item in die Hand und klickt einmal rechts. Was länger dauert, zum Beispiel ein Trank,
+     * wird ganz zu Ende benutzt. Ein Bogen schießt nach gut einer Sekunde.
+     */
+    public static Task item(String item) {
+        return new Task() {
+            private boolean clicked;
+            private int ticks;
+
+            @Override
+            public boolean tick(Ctx c) {
+                GameApi g = c.game;
+                if (!clicked) {
+                    if (!Hands.holdItem(g, item)) {
+                        return false;
+                    }
+                    clicked = true;
+                    g.use();
+                    g.holdUse(g.using());
+                    return false;
+                }
+                int limit = Set.of("bow", "crossbow", "trident").contains(g.item(g.slot()).id()) ? 28 : 100;
+                if (!g.using() || ++ticks > limit) {
+                    return true;
+                }
+                g.holdUse(true);
+                return false;
+            }
+
+            @Override
+            public void end(Ctx c) {
+                c.game.holdUse(false);
+            }
+        };
+    }
+
     /** Ein Schlag, sobald die Waffe ganz ausgeholt ist. */
     public static Task hit() {
         return new Task() {
@@ -238,29 +313,40 @@ public final class Use {
         };
     }
 
-    /** Schaut den nächsten passenden Mob an. Mit {@code hit} schlägt er auch einmal zu. */
-    public static Task mob(String pattern, double radius, boolean hit) {
+    /** Was mit einem Mob passiert, sobald er angeschaut ist. */
+    public enum With { LOOK, HIT, USE }
+
+    /** Schaut den nächsten passenden Mob an und schlägt oder klickt ihn auf Wunsch einmal. */
+    public static Task mob(String pattern, double radius, With with) {
         return new Task() {
             private int ticks;
+            private double high = 0.6;
 
             @Override
             public boolean tick(Ctx c) {
                 GameApi g = c.game;
+                if (ticks == 0 && c.engine.natural.on) {
+                    high = 0.45 + 0.35 * c.engine.random.nextDouble();
+                }
                 Mob m = nearest(g, pattern, radius);
                 if (m == null || ++ticks > 60) {
                     return true;
                 }
-                if (hit && m.type() == Mob.Type.PLAYER) {
+                if (with == With.HIT && m.type() == Mob.Type.PLAYER) {
                     throw new MacroError("Makros greifen keine Spieler an.", "Macros do not attack players.");
                 }
-                boolean aimed = View.turnTo(g, new double[] {m.x(), m.y() + m.height() * 0.6, m.z()});
-                if (!hit) {
+                boolean aimed = View.aim(c.engine, new double[] {m.x(), m.y() + m.height() * high, m.z()});
+                if (with == With.LOOK) {
                     return aimed;
                 }
                 Hit h = g.target();
-                boolean onMob = h != null && h.mob() != null && h.mob().type() != Mob.Type.PLAYER;
-                if (!onMob) {
-                    return aimed; // außer Reichweite oder verdeckt
+                Mob front = h == null ? null : h.mob();
+                if (front == null || !front.matches(pattern) || with == With.HIT && front.type() == Mob.Type.PLAYER) {
+                    return aimed; // außer Reichweite, verdeckt oder ein anderer steht davor
+                }
+                if (with == With.USE) {
+                    g.use();
+                    return true;
                 }
                 if (g.hitReady() < 0.95) {
                     return false;
