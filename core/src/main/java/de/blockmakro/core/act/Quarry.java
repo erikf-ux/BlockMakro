@@ -29,6 +29,8 @@ public final class Quarry extends Job {
     private int rounds;
     private int walks;
     private int[] target;
+    private boolean dug;
+    private MacroError problem;
 
     public Quarry(int[] a, int[] b) {
         min = new int[] {Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])};
@@ -43,6 +45,7 @@ public final class Quarry extends Job {
     @Override
     void failed(MacroError e) {
         if (e instanceof GoTo.NoWay) {
+            problem = e;
             List.copyOf(open).forEach(this::skip);
         }
     }
@@ -58,11 +61,15 @@ public final class Quarry extends Job {
         if (target != null) {
             int[] p = target;
             target = null;
+            dug = true;
             go(new Dig(p[0], p[1], p[2]));
             return false;
         }
         if (!scanned) {
             if (y < min[1]) {
+                if (!dug && problem != null) {
+                    throw problem; // gar nichts erreicht
+                }
                 return true;
             }
             scan(g);

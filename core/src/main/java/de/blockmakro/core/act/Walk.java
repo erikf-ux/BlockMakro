@@ -157,16 +157,22 @@ public final class Walk {
     /** Stellt sich genau in die Mitte des Blocks. */
     public static Task center() {
         return new Task() {
-            private Straight way;
+            private Task way;
 
             @Override
             public boolean tick(Ctx c) {
                 if (way == null) {
-                    way = new Straight(Math.floor(c.game.x()) + 0.5, Math.floor(c.game.z()) + 0.5, 0.06);
+                    way = to(Math.floor(c.game.x()) + 0.5, Math.floor(c.game.z()) + 0.5);
                 }
-                return way.tick(c.game, c.engine);
+                return way.tick(c);
             }
         };
+    }
+
+    /** Geht ein kurzes Stück geradeaus und bleibt genau an diesem Punkt stehen. */
+    static Task to(double x, double z) {
+        Straight way = new Straight(x, z, 0.06);
+        return c -> way.tick(c.game, c.engine);
     }
 
     private static void press(Engine e, String direction) {

@@ -5,6 +5,7 @@ import de.blockmakro.core.Ids;
 import de.blockmakro.core.Txt;
 import de.blockmakro.core.game.GameApi;
 import de.blockmakro.mc.mixin.FishingHookAccessor;
+import de.blockmakro.mc.mixin.KeyboardInvoker;
 import de.blockmakro.mc.mixin.MinecraftInvoker;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,7 +17,9 @@ import java.util.Set;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -46,8 +49,10 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.LoomMenu;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
@@ -63,6 +68,7 @@ import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -214,6 +220,7 @@ public final class McGame implements GameApi {
             case "fire" -> p.isOnFire();
             case "ride" -> p.isPassenger();
             case "sleep" -> p.isSleeping();
+            case "glide" -> p.isFallFlying();
             default -> false;
         };
     }
@@ -285,6 +292,29 @@ public final class McGame implements GameApi {
         }
     }
 
+    @Override
+    public void press(String name, boolean down) {
+        InputConstants.Key key;
+        try {
+            key = InputConstants.getKey(name);
+        } catch (IllegalArgumentException e) {
+            return; // gibt es in dieser Version nicht
+        }
+        int code = key.getValue();
+        if (code < 0 || key.getType() == InputConstants.Type.MOUSE || !down && mc.screen == null && held(key)) {
+            return;
+        }
+        KeyEvent event = key.getType() == InputConstants.Type.SCANCODE ? new KeyEvent(GLFW.GLFW_KEY_UNKNOWN, code, 0)
+                : new KeyEvent(code, GLFW.glfwGetKeyScancode(code), 0);
+        ((KeyboardInvoker) mc.keyboardHandler).blockmakro$keyPress(mc.getWindow().handle(),
+                down ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, event);
+    }
+
+    @Override
+    public boolean typing() {
+        return mc.screen instanceof ChatScreen || mc.screen instanceof EditorScreen;
+    }
+
     // ---------------------------------------------------------------- Welt
 
     @Override
@@ -312,7 +342,9 @@ public final class McGame implements GameApi {
                 maxAge = i.getPossibleValues().stream().mapToInt(Integer::intValue).max().orElse(-1);
             }
         }
-        return new BlockInfo(id, shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y), state.canBeReplaced(),
+        // Auf hohen Schnee setzt ein Klick den Block obendrauf, statt ihn zu ersetzen.
+        boolean high = state.hasProperty(SnowLayerBlock.LAYERS) && state.getValue(SnowLayerBlock.LAYERS) > 1;
+        return new BlockInfo(id, shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y), state.canBeReplaced() && !high,
                 fluid.is(FluidTags.WATER), fluid.is(FluidTags.LAVA), Ids.harmful(id),
                 state.getDestroySpeed(mc.level, pos), age, maxAge, state.hasBlockEntity() || Ids.interactive(id), true);
     }
@@ -659,6 +691,40 @@ public final class McGame implements GameApi {
     @Override
     public Item containerItem(int slot) {
         return item(containerSlots().get(slot).getItem());
+    }
+
+    @Override
+    public String containerTitle() {
+        return mc.screen == null || containerSize() < 0 ? "" : mc.screen.getTitle().getString();
+    }
+
+    @Override
+    public String containerName(int slot) {
+        return containerSlots().get(slot).getItem().getHoverName().getString();
+    }
+
+    @Override
+    public void clickContainer(int slot, Click click) {
+        click(containerSlots().get(slot).index, click == Click.RIGHT ? 1 : 0,
+                click == Click.SHIFT ? ClickType.QUICK_MOVE : ClickType.PICKUP);
+    }
+
+    @Override
+    public boolean choose(int option) {
+        AbstractContainerMenu menu = mc.player.containerMenu;
+        // Wie viele Angebote es gibt und welches schon gewählt ist, verraten nur diese beiden Fenster.
+        int options = menu instanceof StonecutterMenu s ? s.getNumberOfVisibleRecipes()
+                : menu instanceof LoomMenu l ? l.getSelectablePatterns().size() : 3;
+        int chosen = menu instanceof StonecutterMenu s ? s.getSelectedRecipeIndex()
+                : menu instanceof LoomMenu l ? l.getSelectedBannerPatternIndex() : -1;
+        if (option < options && option == chosen) {
+            return true;
+        }
+        if (option >= options || menu instanceof InventoryMenu || !menu.clickMenuButton(mc.player, option)) {
+            return false;
+        }
+        mc.gameMode.handleInventoryButtonClick(menu.containerId, option);
+        return true;
     }
 
     @Override

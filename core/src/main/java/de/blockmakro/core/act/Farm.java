@@ -10,7 +10,8 @@ import java.util.List;
 
 /**
  * Erntet alle reifen Pflanzen im Umkreis und sät sie neu. Fehlt Saatgut, sammelt die Figur zuerst ein,
- * was beim Ernten herausgefallen ist. Was sich nicht erreichen lässt, bleibt stehen.
+ * was beim Ernten herausgefallen ist. Was sich nicht erreichen lässt, bleibt stehen, und von Zuckerrohr
+ * das unterste Stück, damit es nachwächst.
  */
 public final class Farm extends Job {
     private enum Phase { SEARCH, HARVEST, COLLECT, SOW }
@@ -50,7 +51,13 @@ public final class Farm extends Job {
                 if (!search.work(g, 5000)) {
                     return false;
                 }
-                search.found.forEach(p -> open.add(new Spot(p, g.block(p[0], p[1], p[2]).id())));
+                for (int[] p : search.found) {
+                    String id = g.block(p[0], p[1], p[2]).id();
+                    // Von hohem Zuckerrohr fällt alles darüber von selbst herunter.
+                    if (!Ids.regrows(id) || !g.fits(Ids.RIPE, p[0], p[1] - 1, p[2])) {
+                        open.add(new Spot(p, id));
+                    }
+                }
                 phase = Phase.HARVEST;
                 return open.isEmpty();
             }
@@ -60,7 +67,7 @@ public final class Farm extends Job {
                     cut = null;
                     return false;
                 }
-                open.removeIf(s -> !g.block(s.pos[0], s.pos[1], s.pos[2]).matches(Ids.RIPE));
+                open.removeIf(s -> !g.fits(Ids.RIPE, s.pos[0], s.pos[1], s.pos[2]));
                 Spot next = open.stream().filter(s -> Dig.aim(g, s.pos) != null).min(nearest(g)).orElse(null);
                 if (next != null) {
                     open.remove(next);

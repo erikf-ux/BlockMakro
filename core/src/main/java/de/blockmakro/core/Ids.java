@@ -13,7 +13,7 @@ import java.util.Set;
  */
 public final class Ids {
     public static final String ANY = "*";
-    /** Ausgewachsene Feldfrüchte. Geht nur bei Blöcken in der Welt. */
+    /** Ausgewachsene Feldfrüchte, Melonen, Kürbisse und Zuckerrohr. Geht nur bei Blöcken in der Welt. */
     public static final String RIPE = "#ripe";
 
     /** Gruppen von Blöcken und Items für die Auswahlliste. */
@@ -76,6 +76,16 @@ public final class Ids {
     /** Wird diese Pflanze geerntet, wenn sie ausgewachsen ist? Ein reifer Kürbisstamm zum Beispiel nicht. */
     public static boolean crop(String id) {
         return CROPS.contains(id) || id.equals("cocoa");
+    }
+
+    /** Früchte, die immer reif sind, sobald sie daliegen. */
+    public static boolean fruit(String id) {
+        return id.equals("melon") || id.equals("pumpkin");
+    }
+
+    /** Wächst nach, solange unten ein Stück stehen bleibt. */
+    public static boolean regrows(String id) {
+        return id.equals("sugar_cane");
     }
 
     /** Womit man eine Feldfrucht neu sät, null wenn das nicht geht. */

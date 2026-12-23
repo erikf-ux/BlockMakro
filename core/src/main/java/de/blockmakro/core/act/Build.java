@@ -72,7 +72,12 @@ public final class Build {
      * den nächsten Block an die Seite des letzten. Schleichend kann sie nicht herunterfallen.
      */
     public static Task bridge(int blocks, String item) {
-        return new Bridge(blocks, item);
+        return new Bridge(-1, blocks, item);
+    }
+
+    /** @param way Himmelsrichtung wie in {@link View#DX} */
+    static Task bridge(int way, int blocks, String item) {
+        return new Bridge(way, blocks, item);
     }
 
     private static final class Bridge implements Task {
@@ -81,7 +86,8 @@ public final class Build {
 
         private final String item;
         private int left;
-        private int way = -1;
+        private int way;
+        private boolean started;
         private int x;
         private int y;
         private int z;
@@ -89,7 +95,8 @@ public final class Build {
         private Task place;
         private boolean turned;
 
-        Bridge(int blocks, String item) {
+        Bridge(int way, int blocks, String item) {
+            this.way = way;
             this.left = Math.min(blocks, 1000);
             this.item = item;
         }
@@ -98,8 +105,9 @@ public final class Build {
         public boolean tick(Ctx c) {
             GameApi g = c.game;
             Engine e = c.engine;
-            if (way < 0) {
-                way = View.facing(e.head.yaw());
+            if (!started) {
+                started = true;
+                way = way < 0 ? View.facing(e.head.yaw()) : way;
                 int[] f = View.feet(g);
                 x = f[0];
                 y = f[1] - 1;

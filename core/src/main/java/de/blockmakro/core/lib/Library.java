@@ -24,10 +24,12 @@ import de.blockmakro.core.Values;
 import de.blockmakro.core.act.Build;
 import de.blockmakro.core.act.Dig;
 import de.blockmakro.core.act.Farm;
+import de.blockmakro.core.act.Fill;
 import de.blockmakro.core.act.Fish;
 import de.blockmakro.core.act.Gear;
 import de.blockmakro.core.act.GoTo;
 import de.blockmakro.core.act.Hands;
+import de.blockmakro.core.act.Herd;
 import de.blockmakro.core.act.Quarry;
 import de.blockmakro.core.act.Steady;
 import de.blockmakro.core.act.Store;
@@ -89,7 +91,8 @@ public final class Library {
     private static final List<Opt> ON = opts("on", "an", "on", "off", "aus", "off", "toggle", "umschalten", "toggle");
     private static final List<Opt> STATES = opts("water", "im Wasser", "in water", "diving", "unter Wasser", "under water",
             "ground", "am Boden", "on the ground", "sneak", "am Schleichen", "sneaking", "sprint", "am Sprinten", "sprinting",
-            "fire", "am Brennen", "burning", "ride", "auf einem Reittier oder Boot", "riding", "sleep", "am Schlafen", "sleeping");
+            "fire", "am Brennen", "burning", "ride", "auf einem Reittier oder Boot", "riding", "sleep", "am Schlafen", "sleeping",
+            "glide", "im Gleitflug", "gliding");
     private static final List<Opt> GEAR = opts("hand", "in der Hand", "in hand",
             "offhand", "in der zweiten Hand", "in off hand", "head", "des Helms", "of helmet",
             "chest", "des Harnischs", "of chestplate", "legs", "des Beinschutzes", "of leggings",
@@ -542,6 +545,17 @@ public final class Library {
                 .help("Dreht dich zum nächsten passenden Mob und klickt einmal rechts, zum Beispiel zum Handeln, Füttern, Scheren oder Melken.",
                         "Turns to the nearest matching mob and right-clicks once, for example to trade, feed, shear or milk.")
                 .run(c -> hands(c, "target", Use.mob(c.menu("mob"), 4, Use.With.USE)));
+        def("act.useall", ACTION, STACK, "klicke mit {item} auf alle {mob} im Umkreis {n}", "right-click all {mob} within {n} with {item}")
+                .body(Body.ALL)
+                .in("item", Kind.ITEM, "wheat").in("mob", Kind.MOB, "cow").in("n", Kind.NUM, "8")
+                .help("Geht reihum zu jedem dieser Mobs und klickt ihn einmal rechts. Damit fütterst du eine Herde, scherst Schafe oder melkst Kühe.",
+                        "Walks to each of these mobs in turn and right-clicks it once. Use it to feed a herd, shear sheep or milk cows.")
+                .run(c -> job(c, new Herd(c.menu("mob"), c.num("n"), c.id("item"))));
+        def("act.key", ACTION, STACK, "drücke Taste {key} für {n} Sekunden", "press the key {key} for {n} seconds")
+                .in("key", Kind.KEY, "key.keyboard.f").in("n", Kind.NUM, "0.1")
+                .help("Löst alles aus, was im Spiel auf dieser Taste liegt, auch von anderen Mods. Wartet, solange der Chat oder der Editor offen ist.",
+                        "Triggers whatever the game has on this key, including other mods. Waits while the chat or the editor is open.")
+                .run(c -> c.task(Use.key(c.menu("key"), c.real("n"))));
         def("act.hit", ACTION, STACK, "schlage zu", "attack").body(Body.HANDS)
                 .help("Ein Linksklick, sobald deine Waffe wieder ausgeholt ist.", "One left-click as soon as your weapon is ready.")
                 .run(c -> c.task(Use.hit()));
@@ -556,8 +570,8 @@ public final class Library {
                 .run(c -> hands(c, "target", Use.eat()));
         def("act.harvest", ACTION, STACK, "ernte und säe im Umkreis {n}", "harvest and replant within {n}").easy().body(Body.ALL)
                 .in("n", Kind.NUM, "8")
-                .help("Erntet alle reifen Feldfrüchte, sät sie neu und sammelt alles ein. Unreifes bleibt stehen. Höchstens 32 Blöcke weit.",
-                        "Harvests all ripe crops, replants them and picks everything up. Unripe ones are left alone. At most 32 blocks away.")
+                .help("Erntet Feldfrüchte, Melonen, Kürbisse und Zuckerrohr, sät neu und sammelt alles ein. Unreifes bleibt stehen. Höchstens 32 Blöcke weit.",
+                        "Harvests crops, melons, pumpkins and sugar cane, replants and picks everything up. Unripe plants are left alone. At most 32 blocks away.")
                 .run(c -> job(c, new Farm(c.num("n"))));
         def("act.fish", ACTION, STACK, "angle einmal", "fish once").easy().body(Body.ALL)
                 .help("Wirft die Angel aus, wartet auf einen Biss und holt sie ein. Schau dafür aufs Wasser.",
@@ -586,6 +600,26 @@ public final class Library {
                     int[] low = a[1] <= b[1] ? a : b;
                     low[1] -= Math.max(0, c.integer("n"));
                     return job(c, new Quarry(a, b));
+                });
+        def("act.fill", ACTION, STACK, "fülle alles zwischen Ort {a} und Ort {b} mit {item}, {n} Blöcke hoch",
+                "fill everything between place {a} and place {b} with {item}, {n} blocks high").body(Body.ALL)
+                .in("a", Kind.VAR, "Ort 1").in("b", Kind.VAR, "Ort 2").in("item", Kind.ITEM, "cobblestone").in("n", Kind.NUM, "1")
+                .help("Baut Böden, Mauern und füllt Löcher. Merke dir vorher zwei Ecken als Orte. 1 ist die Schicht auf dem Boden, "
+                        + "0 der Boden selbst, zum Beispiel über einem Loch. Was schon steht, bleibt.",
+                        "Builds floors and walls and fills holes. Remember two corners as places first. 1 is the layer on top of the ground, "
+                        + "0 the ground itself, for example across a hole. Existing blocks stay.")
+                .run(c -> {
+                    int[] a = place(c, "a");
+                    int[] b = place(c, "b");
+                    int n = c.integer("n");
+                    int low = Math.min(a[1], b[1]);
+                    if (n <= 0) {
+                        a[1]--;
+                        b[1]--;
+                    } else {
+                        (a[1] >= b[1] ? a : b)[1] = Math.max(Math.max(a[1], b[1]), low + n - 1);
+                    }
+                    return job(c, new Fill(a, b, c.id("item")));
                 });
         def("act.say", ACTION, STACK, "zeige mir {text}", "show me {text}").easy()
                 .in("text", Kind.TEXT, "Hallo!")
@@ -712,6 +746,19 @@ public final class Library {
                 .help("Öffne vorher den Händler mit „klicke rechts auf Dorfbewohner“. Das oberste Angebot hat die Nummer 1.",
                         "Open the trader first with “right-click villager”. The top offer has number 1.")
                 .run(c -> c.task(Store.trade(c.integer("n") - 1)));
+        def("inv.choose", INVENTORY, STACK, "wähle Angebot {n} im Fenster", "choose option {n} in the window").body(Body.HANDS)
+                .in("n", Kind.NUM, "1")
+                .help("Für Steinsäge, Zaubertisch und Webstuhl. Lege vorher alles Nötige hinein. Oben links ist Nummer 1.",
+                        "For the stonecutter, enchanting table and loom. Put everything you need in first. Number 1 is at the top left.")
+                .run(c -> c.task(Store.choose(c.integer("n") - 1)));
+        def("inv.click", INVENTORY, STACK, "klicke im Fenster {how} auf Platz {n}", "{how} slot {n} in the window").body(Body.HANDS)
+                .menu("how", opts("left", "links", "left-click", "right", "rechts", "right-click",
+                        "shift", "mit Umschalt", "shift-click")).in("n", Kind.NUM, "1")
+                .help("Für Menüs und besondere Behälter. Platz 1 ist oben links. Ohne Umschalt nimmst du ein Item mit der Maus auf, "
+                        + "der nächste Klick legt es ab.",
+                        "For menus and special containers. Slot 1 is at the top left. Without shift you pick the item up with the mouse, "
+                        + "the next click puts it down.")
+                .run(c -> c.task(Store.click(c.integer("n") - 1, GameApi.Click.valueOf(c.menu("how").toUpperCase(Locale.ROOT)))));
         def("inv.close", INVENTORY, STACK, "schließe den Behälter", "close the container").body(Body.HANDS)
                 .help("Schließt Truhe oder Werkbank wieder.", "Closes the chest or crafting table again.")
                 .run(c -> c.task(Store.close()));
@@ -867,7 +914,10 @@ public final class Library {
         def("sen.mob", SENSE, BOOLEAN, "ist {mob} im Umkreis {n}?", "is {mob} within {n}?").easy()
                 .in("mob", Kind.MOB, "#hostile").in("n", Kind.NUM, "8")
                 .help("Wahr, wenn so ein Mob in der Nähe ist.", "True if such a mob is nearby.")
-                .get(c -> Use.nearest(c.game, c.menu("mob"), c.num("n")) != null);
+                .get(c -> {
+                    String mob = c.menu("mob");
+                    return c.game.mobs(c.num("n")).stream().anyMatch(m -> m.matches(mob));
+                });
         def("sen.mobs", SENSE, REPORTER, "Anzahl {mob} im Umkreis {n}", "number of {mob} within {n}")
                 .in("mob", Kind.MOB, "#hostile").in("n", Kind.NUM, "8")
                 .help("Zählt die passenden Mobs in der Nähe.", "Counts the matching mobs nearby.")
@@ -1003,6 +1053,22 @@ public final class Library {
                     }
                     return n;
                 });
+        def("sen.shown", SENSE, REPORTER, "{what} auf Platz {n} im Fenster", "{what} in slot {n} of the window")
+                .menu("what", opts("id", "Item", "item", "name", "Name", "name", "count", "Anzahl", "number")).in("n", Kind.NUM, "1")
+                .help("Was im offenen Fenster auf diesem Platz liegt. Platz 1 ist oben links. Der Name ist bei Menüs auf Servern die Beschriftung.",
+                        "What lies in this slot of the open window. Slot 1 is at the top left. In server menus the name is the label.")
+                .get(c -> {
+                    int n = c.integer("n") - 1;
+                    Item it = n >= 0 && n < c.game.containerSize() ? c.game.containerItem(n) : Item.EMPTY;
+                    return switch (c.menu("what")) {
+                        case "count" -> (double) Math.max(0, it.count());
+                        case "name" -> it.empty() ? "" : c.game.containerName(n);
+                        default -> it.empty() ? "" : it.id();
+                    };
+                });
+        def("sen.title", SENSE, REPORTER, "Titel des Fensters", "title of the window")
+                .help("Überschrift des offenen Behälters oder Menüs, sonst leer.", "Title of the open container or menu, otherwise empty.")
+                .get(c -> c.game.containerTitle());
         def("sen.time", SENSE, BOOLEAN, "ist es {what}?", "is it {what}?")
                 .menu("what", opts("day", "Tag", "day", "night", "Nacht", "night", "rain", "regnerisch", "raining"))
                 .help("Nachts erscheinen Monster im Freien.", "Monsters appear outside at night.")

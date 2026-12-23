@@ -811,7 +811,7 @@ public class MotionTest {
     @Test
     public void everyActionSaysWhatItNeeds() {
         Set<String> free = Set.of("move.jump", "move.keep", "move.halt", "move.sneak", "move.sprint", "move.keepjump", "move.save", "nat.on",
-                "nat.speed", "nat.offset", "nat.delay", "nat.stops", "act.keepmine", "act.keephit", "act.keepuse", "act.say", "act.chat", "act.sound", "inv.slot");
+                "nat.speed", "nat.offset", "nat.delay", "nat.stops", "act.keepmine", "act.keephit", "act.keepuse", "act.key", "act.say", "act.chat", "act.sound", "inv.slot");
         for (BlockDef d : Library.all()) {
             boolean acts = d.cat == Category.MOVE || d.cat == Category.NATURAL || d.cat == Category.ACTION || d.cat == Category.INVENTORY;
             assertEquals(d.op, acts && !free.contains(d.op), d.body != Body.NONE);

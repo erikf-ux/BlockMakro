@@ -7,6 +7,9 @@ import de.blockmakro.core.game.GameApi.Item;
 import de.blockmakro.core.run.Ctx;
 import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Task;
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 /** Truhen, Wegwerfen und Craften. */
 public final class Store {
@@ -35,6 +38,58 @@ public final class Store {
                 return false;
             }
         };
+    }
+
+    /** Klickt im offenen Fenster auf einen Platz. */
+    public static Task click(int slot, GameApi.Click click) {
+        return inWindow(g -> {
+            if (slot < 0 || slot >= g.containerSize()) {
+                throw new MacroError(Txt.of("Dieses Fenster hat keinen Platz {0}, nur 1 bis {1}.",
+                        "This window has no slot {0}, only 1 to {1}.").with(slot + 1.0, (double) g.containerSize()));
+            }
+            g.clickContainer(slot, click);
+            return true;
+        }, null);
+    }
+
+    /** Wählt im offenen Fenster ein Angebot, zum Beispiel an der Steinsäge oder am Zaubertisch. Das erste hat Nummer 0. */
+    public static Task choose(int option) {
+        return inWindow(g -> option >= 0 && g.choose(option), Txt.of(
+                "Angebot {0} geht gerade nicht. Liegt alles Nötige im Fenster?",
+                "Option {0} does not work right now. Is everything you need in the window?").with(option + 1.0));
+    }
+
+    /**
+     * Macht etwas im offenen Fenster und wartet kurz, bis der Server geantwortet hat. Fenster und Inhalt
+     * kommen oft erst einen Moment nach dem Rechtsklick oder Befehl an.
+     */
+    private static Task inWindow(Predicate<GameApi> act, Txt refused) {
+        return new Task() {
+            private int waited;
+            private int after = -1;
+            private int pause;
+            private List<Item> before;
+
+            @Override
+            public boolean tick(Ctx c) {
+                GameApi g = c.game;
+                if (after >= 0) {
+                    return ++after > pause && (after > 10 || !content(g).equals(before));
+                }
+                if (g.containerSize() >= 0 && act.test(g)) {
+                    after = 0;
+                    pause = c.engine.natural.on ? 2 + c.engine.random.nextInt(6) : 1;
+                    before = content(g);
+                } else if (++waited > 40) {
+                    throw g.containerSize() < 0 ? notOpen() : new MacroError(refused);
+                }
+                return false;
+            }
+        };
+    }
+
+    private static List<Item> content(GameApi g) {
+        return IntStream.range(0, Math.max(0, g.containerSize())).mapToObj(g::containerItem).toList();
     }
 
     private static MacroError notOpen() {

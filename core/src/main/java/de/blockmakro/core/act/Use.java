@@ -12,6 +12,8 @@ import de.blockmakro.core.run.Engine;
 import de.blockmakro.core.run.MacroError;
 import de.blockmakro.core.run.Task;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** Alles mit der rechten Maustaste und der Waffe: platzieren, benutzen, essen, angreifen. */
 public final class Use {
@@ -90,6 +92,9 @@ public final class Use {
     }
 
     private static final class Place implements Task {
+        /** Statt an einen Nachbarn auf das klicken, was an der Stelle selbst wächst. Gras oder Schnee wird dabei ersetzt. */
+        private static final int SELF = 6;
+
         private final String item;
         private final String where;
         private int[] pos;
@@ -136,9 +141,9 @@ public final class Use {
                 throw new MacroError("Hier fehlt ein Nachbarblock, an den du bauen kannst.",
                         "There is no neighbouring block to build on.");
             }
-            int[] n = neighbour(face);
+            int[] n = face == SELF ? pos : neighbour(face);
             Hit h = g.target();
-            if (h != null && h.at(n[0], n[1], n[2]) && h.face() == (face ^ 1)) {
+            if (h != null && h.at(n[0], n[1], n[2]) && (face == SELF || h.face() == (face ^ 1))) {
                 if (g.block(n[0], n[1], n[2]).interactive() && sneaking < 3) {
                     // Geduckt öffnet der Klick keine Truhe, sondern platziert.
                     sneaking = Math.max(1, sneaking);
@@ -153,7 +158,7 @@ public final class Use {
                 return false;
             }
             if (face != aimedFace || idle == 5) {
-                aim = idle == 5 ? facePoint(face) : anyPoint(c.engine, face);
+                aim = face == SELF ? Dig.aim(c.engine, pos) : idle == 5 ? facePoint(face) : anyPoint(c.engine, face);
                 aimedFace = face;
             }
             if (View.aim(c.engine, aim) && ++idle > 20) {
@@ -220,7 +225,7 @@ public final class Use {
                     return face;
                 }
             }
-            return -1;
+            return !g.block(pos[0], pos[1], pos[2]).empty() && Dig.aim(g, pos) != null ? SELF : -1;
         }
     }
 
@@ -330,6 +335,11 @@ public final class Use {
 
     /** Schaut den nächsten passenden Mob an und schlägt oder klickt ihn auf Wunsch einmal. */
     public static Task mob(String pattern, double radius, With with) {
+        return mob(m -> m.matches(pattern), radius, with, m -> { });
+    }
+
+    /** @param then bekommt den Mob, der wirklich getroffen wurde */
+    static Task mob(Predicate<Mob> who, double radius, With with, Consumer<Mob> then) {
         return new Task() {
             private int ticks;
             private double high = 0.6;
@@ -340,7 +350,7 @@ public final class Use {
                 if (ticks == 0 && c.engine.natural.on) {
                     high = 0.45 + 0.35 * c.engine.random.nextDouble();
                 }
-                Mob m = nearest(g, pattern, radius);
+                Mob m = nearest(g, who, radius);
                 if (m == null || ++ticks > 60) {
                     return true;
                 }
@@ -353,28 +363,57 @@ public final class Use {
                 }
                 Hit h = g.target();
                 Mob front = h == null ? null : h.mob();
-                if (front == null || !front.matches(pattern) || with == With.HIT && front.type() == Mob.Type.PLAYER) {
+                if (front == null || !who.test(front) || with == With.HIT && front.type() == Mob.Type.PLAYER) {
                     return aimed; // außer Reichweite, verdeckt oder ein anderer steht davor
                 }
                 if (with == With.USE) {
                     g.use();
+                    then.accept(front);
                     return true;
                 }
                 if (g.hitReady() < 0.95) {
                     return false;
                 }
                 g.hit();
+                then.accept(front);
                 return true;
             }
         };
     }
 
-    public static Mob nearest(GameApi g, String pattern, double radius) {
+    static Mob nearest(GameApi g, Predicate<Mob> who, double radius) {
         for (Mob m : g.mobs(radius)) {
-            if (m.matches(pattern)) {
+            if (who.test(m)) {
                 return m;
             }
         }
         return null;
+    }
+
+    /** Drückt eine Taste der Tastatur. Solange der Spieler selbst tippt, wartet sie, sonst käme sie dort an. */
+    public static Task key(String key, double seconds) {
+        return new Task() {
+            private int left = Math.max(1, (int) Math.round(seconds * 20));
+            private boolean down;
+
+            @Override
+            public boolean tick(Ctx c) {
+                if (!down) {
+                    if (!c.game.typing()) {
+                        down = true;
+                        c.game.press(key, true);
+                    }
+                    return false;
+                }
+                return --left <= 0;
+            }
+
+            @Override
+            public void end(Ctx c) {
+                if (down) {
+                    c.game.press(key, false);
+                }
+            }
+        };
     }
 }

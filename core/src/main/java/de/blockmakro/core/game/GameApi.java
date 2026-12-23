@@ -48,7 +48,7 @@ public interface GameApi {
 
         /** Passt der Block zu einer Kennung oder Gruppe aus der Auswahl? */
         public boolean matches(String pattern) {
-            return pattern.equals(Ids.RIPE) ? ripe() && Ids.crop(id) : Ids.matches(pattern, id);
+            return pattern.equals(Ids.RIPE) ? ripe() && Ids.crop(id) || Ids.fruit(id) : Ids.matches(pattern, id);
         }
     }
 
@@ -92,6 +92,8 @@ public interface GameApi {
 
     enum Trade { OK, NOT_OPEN, NO_OFFER, SOLD_OUT, MISSING }
 
+    enum Click { LEFT, RIGHT, SHIFT }
+
     /** Rüstungsteil: Platz am Körper (36 Füße bis 39 Kopf) und wie gut es schützt. */
     record Armor(int slot, double points) {
     }
@@ -126,7 +128,7 @@ public interface GameApi {
     /** health, food, level, air oder armor. */
     double stat(String name);
 
-    /** Trifft das gerade zu? water, diving, ground, sneak, sprint, fire, ride oder sleep. */
+    /** Trifft das gerade zu? water, diving, ground, sneak, sprint, fire, ride, sleep oder glide. */
     boolean is(String state);
 
     /**
@@ -138,9 +140,25 @@ public interface GameApi {
     /** Hält der Spieler gerade selbst diese Taste? Bei offenem Fenster immer nein. */
     boolean keyDown(String key);
 
+    /**
+     * Drückt eine Taste der Tastatur wie ein Spieler oder lässt sie los. Das löst alles aus, was im Spiel
+     * auf dieser Taste liegt. Loslassen geht auch ohne Welt.
+     */
+    void press(String key, boolean down);
+
+    /** Ist etwas offen, in das der Spieler selbst tippt, also der Chat oder der Editor? */
+    boolean typing();
+
     // ---------------------------------------------------------------- Welt
 
     BlockInfo block(int x, int y, int z);
+
+    /** Passt dieser Block zur Auswahl? Zuckerrohr gilt als reif, wenn darunter noch ein Stück stehen bleibt. */
+    default boolean fits(String pattern, int x, int y, int z) {
+        BlockInfo b = block(x, y, z);
+        return b.matches(pattern)
+                || pattern.equals(Ids.RIPE) && Ids.regrows(b.id()) && block(x, y - 1, z).id().equals(b.id());
+    }
 
     int light(int x, int y, int z);
 
@@ -226,6 +244,18 @@ public interface GameApi {
     int containerSize();
 
     Item containerItem(int slot);
+
+    /** Überschrift des offenen Fensters, leer wenn keines offen ist. */
+    String containerTitle();
+
+    /** Angezeigter Name des Items auf diesem Platz im Behälter. Auf Servern sind das oft Beschriftungen von Menüs. */
+    String containerName(int slot);
+
+    /** Klickt auf einen Platz im Behälter. */
+    void clickContainer(int slot, Click click);
+
+    /** Wählt im offenen Fenster ein Angebot, etwa an Steinsäge oder Zaubertisch. Liefert false, wenn das nicht geht. */
+    boolean choose(int option);
 
     /** Umschalt-Klick auf einen Platz im Behälter oder im eigenen Inventar. */
     void quickMove(boolean fromContainer, int slot);

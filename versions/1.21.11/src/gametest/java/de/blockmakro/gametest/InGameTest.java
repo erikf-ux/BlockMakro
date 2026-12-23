@@ -77,6 +77,14 @@ public final class InGameTest implements FabricClientGameTest {
             test("benutzen", this::usingItems);
             test("chat", this::chatMessages);
             test("zustand", this::states);
+            test("tasten", this::pressingKeys);
+            test("fenster", this::windows);
+            test("steinsaege", this::stonecutter);
+            test("zaubertisch", this::enchanting);
+            test("fuettern", this::feeding);
+            test("fuellen", this::filling);
+            test("zuckerrohr", this::sugarCane);
+            test("ins_gras", this::buildingIntoGrass);
             test("beispiel_baumfaeller", this::exampleLumberjack);
             test("beispiel_aufpasser", this::exampleGuard);
             test("beispiel_stripmine", this::exampleStripMine);
@@ -1294,6 +1302,205 @@ public final class InGameTest implements FabricClientGameTest {
         command("damage @e[type=player,limit=1] 3");
         context.waitTicks(20);
         check(value("aua") == 1, "Schaden gemeldet: " + value("aua"));
+    }
+
+    private void pressingKeys() {
+        command("give @a stick 3");
+        context.waitTicks(5);
+        run(100, b("act.key", "key", "key.keyboard.f", "n", 0.1), b("act.key", "key", "key.keyboard.5", "n", 0.1), b("ctl.wait", "n", 0.2));
+        check(slot(40).equals("stick"), "F tauscht nicht in die zweite Hand: " + slot(40));
+        check(selected() == 4, "5 wählt Platz " + selected());
+        run(100, b("act.key", "key", "key.keyboard.w", "n", 1));
+        double z = context.computeOnClient(mc -> mc.player.getZ());
+        check(z > 3.5 && z < 7, "W läuft bis " + z);
+        check(context.computeOnClient(mc -> !mc.options.keyUp.isDown()), "W hängt");
+
+        // Fenster auf und mit derselben Taste wieder zu
+        start(b("act.key", "key", "key.keyboard.e"), b("ctl.wait", "n", 1), b("act.key", "key", "key.keyboard.e"), b("ctl.wait", "n", 0.5));
+        context.waitFor(mc -> mc.screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen, 40);
+        context.waitFor(mc -> mc.screen == null, 60);
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 60);
+
+        // F1 und F5 gehen im Spiel verschiedene Wege
+        run(100, b("act.key", "key", "key.keyboard.f1"), b("act.key", "key", "key.keyboard.f5"), b("ctl.wait", "n", 0.2));
+        boolean[] seen = context.computeOnClient(mc -> new boolean[] {mc.options.hideGui, mc.options.getCameraType().isFirstPerson()});
+        context.runOnClient(mc -> {
+            mc.options.hideGui = false;
+            mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+        });
+        check(seen[0] && !seen[1], "F1: " + seen[0] + ", F5: " + !seen[1]);
+
+        // Solange jemand im Chat schreibt, wartet die Taste.
+        context.getInput().pressKey(o -> o.keyChat);
+        context.waitFor(mc -> mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen, 40);
+        start(b("act.key", "key", "key.keyboard.3"), b("ctl.wait", "n", 0.2));
+        context.waitTicks(30);
+        check(running() && selected() == 4, "Taste wirkt schon beim Schreiben");
+        context.runOnClient(mc -> mc.setScreen(null));
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 60);
+        check(selected() == 2, "3 wählt Platz " + selected());
+    }
+
+    private int selected() {
+        return context.computeOnClient(mc -> BlockMakroClient.game().slot());
+    }
+
+    private String text(String variable) {
+        return context.computeOnClient(mc -> Values.str(BlockMakroClient.engine().var(variable)));
+    }
+
+    private void windows() {
+        command("setblock 0 " + Y + " 1 chest{CustomName:\"Testmenü\"}");
+        command("item replace block 0 " + Y + " 1 container.0 with diamond 5");
+        command("item replace block 0 " + Y + " 1 container.13 with lime_wool[custom_name=\"Bestätigen\"]");
+        command("item replace entity @a inventory.5 with torch 7");
+        context.waitTicks(10);
+        run(400, b("inv.arrange", "item", "torch", "n", 4), b("inv.open", "where", "front"), b("ctl.wait", "n", 0.3),
+                b("var.set", "v", "titel", "x", b("sen.title")),
+                b("var.set", "v", "name", "x", b("sen.shown", "what", "name", "n", 14)),
+                b("var.set", "v", "anzahl", "x", b("sen.shown", "what", "count", "n", 1)),
+                b("inv.click", "how", "shift", "n", 1), b("inv.click", "how", "left", "n", 14), b("inv.click", "how", "left", "n", 1),
+                b("var.set", "v", "vorne", "x", b("sen.shown", "what", "id", "n", 1)), b("inv.close"));
+        context.waitTicks(5);
+        check(slot(3).equals("torch"), "Fackeln nicht auf Platz 4: " + slot(3));
+        check(text("titel").equals("Testmenü") && text("name").equals("Bestätigen") && text("anzahl").equals("5"),
+                text("titel") + ", " + text("name") + ", " + text("anzahl"));
+        check(count("diamond") == 5, "Diamanten: " + count("diamond"));
+        check(text("vorne").equals("lime_wool"), "auf Platz 1 liegt " + text("vorne"));
+    }
+
+    private void stonecutter() {
+        command("setblock 0 " + Y + " 1 stonecutter");
+        command("give @a stone 10");
+        context.waitTicks(10);
+        run(400, b("inv.open", "where", "front"), b("inv.put", "item", "stone", "from", "all"), b("inv.choose", "n", 2),
+                b("var.set", "v", "ergebnis", "x", b("sen.shown", "what", "id", "n", 2)), b("inv.click", "how", "shift", "n", 2),
+                b("ctl.wait", "n", 0.3), b("inv.close"));
+        context.waitTicks(5);
+        String made = text("ergebnis");
+        check(!made.isEmpty() && !made.equals("stone") && count(made) >= 10 && count("stone") == 0,
+                "Ergebnis " + made + ": " + count(made) + ", Stein übrig: " + count("stone"));
+    }
+
+    private void enchanting() {
+        command("setblock 0 " + Y + " 1 enchanting_table");
+        command("xp set @a 30 levels");
+        command("give @a diamond_sword");
+        command("give @a lapis_lazuli 5");
+        context.waitTicks(10);
+        run(400, b("inv.open", "where", "front"), b("inv.put", "item", "diamond_sword", "from", "all"),
+                b("inv.put", "item", "lapis_lazuli", "from", "all"), b("inv.choose", "n", 1), b("inv.take", "item", "diamond_sword"),
+                b("ctl.wait", "n", 0.3), b("inv.close"));
+        context.waitTicks(5);
+        boolean enchanted = context.computeOnClient(mc -> {
+            for (int i = 0; i < 36; i++) {
+                if (mc.player.getInventory().getItem(i).isEnchanted()) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        int level = context.computeOnClient(mc -> mc.player.experienceLevel);
+        command("xp set @a 0 levels");
+        check(enchanted && level == 29 && count("lapis_lazuli") == 4,
+                "verzaubert: " + enchanted + ", Level " + level + ", Lapis " + count("lapis_lazuli"));
+    }
+
+    private void feeding() {
+        for (String at : List.of("3.5 " + Y + " 4.5", "-4.5 " + Y + " 2.5", "-1.5 " + Y + " 6.5")) {
+            command("summon cow " + at + " {NoAI:1b,Silent:1b}");
+        }
+        command("summon sheep 1.5 " + Y + " 2.5 {NoAI:1b,Silent:1b}");
+        command("give @a wheat 10");
+        context.waitTicks(10);
+        start(b("nat.on", "on", "on"), b("act.useall", "item", "wheat", "mob", "cow", "n", 8));
+        context.waitFor(mc -> count(mc, "wheat") <= 8, 600);
+        context.waitTicks(3);
+        context.takeScreenshot("spiel_fuettern");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 1200);
+        check(count("wheat") == 7, "Jede Kuh frisst einmal, übrig sind aber " + count("wheat"));
+        String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
+        check(notice.equals("Fertig."), notice);
+    }
+
+    private static int count(net.minecraft.client.Minecraft mc, String item) {
+        return de.blockmakro.core.act.Hands.count(BlockMakroClient.game(), item);
+    }
+
+    private Block[] fill(String a, String b, int n, boolean natural) {
+        List<Block> out = new ArrayList<>();
+        if (natural) {
+            out.add(b("nat.on", "on", "on"));
+        }
+        out.add(b("var.set", "v", "A", "x", a));
+        out.add(b("var.set", "v", "B", "x", b));
+        out.add(b("act.fill", "a", "A", "b", "B", "item", "cobblestone", "n", n));
+        return out.toArray(new Block[0]);
+    }
+
+    private void filled(int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    check(block(x, y, z).equals("cobblestone"), "Lücke bei " + x + " " + y + " " + z + ": " + block(x, y, z));
+                }
+            }
+        }
+    }
+
+    private void filling() {
+        command("give @a cobblestone 128");
+        command("setblock 3 " + Y + " 3 short_grass");
+        command("setblock 4 " + Y + " 3 snow");
+        context.waitTicks(5);
+        run(3000, fill("2 " + Y + " 2", "5 " + Y + " 5", 1, false));
+        filled(2, Y, 2, 5, Y, 5);
+        start(fill("-6 " + Y + " 3", "-2 " + Y + " 3", 4, true));
+        context.waitFor(mc -> count(mc, "cobblestone") <= 128 - 16 - 13, 3000);
+        context.takeScreenshot("spiel_mauer");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 3000);
+        filled(-6, Y, 3, -2, Y + 3, 3);
+        check(count("cobblestone") == 128 - 16 - 20, "Bruchstein übrig: " + count("cobblestone"));
+
+        // Eine Plattform hoch in der Luft, vom Rand aus
+        command("fill 8 " + (Y + 5) + " 10 10 " + (Y + 5) + " 12 stone");
+        command("tp @a 9.5 " + (Y + 6) + " 11.5 0 0");
+        context.waitTicks(10);
+        run(3000, fill("8 " + (Y + 6) + " 13", "10 " + (Y + 6) + " 15", 0, true));
+        filled(8, Y + 5, 13, 10, Y + 5, 15);
+        check(context.computeOnClient(mc -> mc.player.getY() > Y + 5.9), "hinuntergefallen");
+        check(count("cobblestone") == 128 - 16 - 20 - 9, "Bruchstein übrig: " + count("cobblestone"));
+    }
+
+    private void sugarCane() {
+        command("setblock 2 " + (Y - 1) + " 3 sand");
+        command("setblock 3 " + (Y - 1) + " 3 water");
+        for (int y = 0; y < 3; y++) {
+            command("setblock 2 " + (Y + y) + " 3 sugar_cane");
+        }
+        command("setblock -3 " + Y + " 2 melon");
+        command("setblock -3 " + Y + " 4 pumpkin");
+        context.waitTicks(10);
+        run(3000, b("act.harvest", "n", 6));
+        check(block(2, Y, 3).equals("sugar_cane") && block(2, Y + 1, 3).equals("air") && block(2, Y + 2, 3).equals("air"),
+                "Zuckerrohr: " + block(2, Y, 3) + ", " + block(2, Y + 1, 3) + ", " + block(2, Y + 2, 3));
+        check(block(-3, Y, 2).equals("air") && block(-3, Y, 4).equals("air"), "Melone oder Kürbis steht noch");
+        check(count("melon_slice") >= 3 && count("pumpkin") == 1 && count("sugar_cane") >= 1,
+                "Melone " + count("melon_slice") + ", Kürbis " + count("pumpkin") + ", Zuckerrohr " + count("sugar_cane"));
+    }
+
+    private void buildingIntoGrass() {
+        command("fill -3 " + Y + " -3 3 " + Y + " 3 short_grass");
+        command("setblock 1 " + Y + " 0 snow");
+        command("setblock -1 " + Y + " 0 fern");
+        command("give @a cobblestone 10");
+        command("give @a torch 3");
+        context.waitTicks(10);
+        run(300, b("act.place", "item", "cobblestone", "where", "front"), b("act.place", "item", "cobblestone", "where", "left"),
+                b("act.place", "item", "cobblestone", "where", "right"), b("act.place", "item", "torch", "where", "back"));
+        check(block(0, Y, 1).equals("cobblestone") && block(1, Y, 0).equals("cobblestone") && block(-1, Y, 0).equals("cobblestone"),
+                "vorne " + block(0, Y, 1) + ", links " + block(1, Y, 0) + ", rechts " + block(-1, Y, 0));
+        check(block(0, Y, -1).equals("torch"), "hinten " + block(0, Y, -1));
     }
 
     private void leaving() {

@@ -495,6 +495,329 @@ public class JobTest {
         assertEquals(1, g.clicked.size());
     }
 
+    // ---------------------------------------------------------------- Herde
+
+    private void cow(String handle, double x, double z) {
+        g.mobs.add(new Mob("cow", Mob.Type.ANIMAL, x, 64, z, 1.4, 0, handle));
+    }
+
+    @Test
+    public void feedsEveryAnimalOnce() {
+        everyWay(2500, n -> {
+            cow("a", 3.5, 4.5);
+            cow("b", -5.5, 2.5);
+            cow("c", -5.2, 3.6); // dicht neben b
+            cow("d", 1.5, -6.5);
+            cow("weit weg", 0.5, 12.5);
+            g.mobs.add(new Mob("sheep", Mob.Type.ANIMAL, 2.5, 64, 2.5, 1.3, 0, "schaf"));
+            g.give(20, "wheat", 10);
+            k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 8));
+        }, () -> {
+            assertEquals(java.util.Set.of("a", "b", "c", "d"), g.fed);
+            assertEquals("jede Kuh nur einmal", 6, Hands.count(g, "wheat"));
+            assertFalse("nur die gewählten Tiere", g.clicked.contains("sheep"));
+            assertEquals("schaut wieder wie vorher", 0, Head.wrap(g.yaw), 2.05);
+        });
+    }
+
+    @Test
+    public void herdSkipsWhatIsFencedInAndEndsWithoutFood() {
+        cow("frei", 0.5, 5.5);
+        cow("eingesperrt", 6.5, 0.5);
+        g.fill(5, 64, -1, 7, 65, 1, "bedrock");
+        g.fill(6, 64, 0, 6, 65, 0, "air");
+        g.give(3, "wheat", 5);
+        k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 10)).run(2500);
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals(java.util.Set.of("frei"), g.fed);
+
+        fresh(1);
+        cow("a", 0.5, 4.5);
+        cow("b", 3.5, 4.5);
+        g.give(3, "wheat", 1);
+        k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 10)).run(2500);
+        assertEquals("aufgebraucht ist kein Fehler", "Fertig.", k.engine.notice().text().de());
+        assertEquals(1, g.fed.size());
+
+        fresh(1);
+        cow("a", 0.5, 4.5);
+        k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 10)).run(500);
+        assertEquals("Nicht im Inventar: wheat", k.error());
+    }
+
+    /** Eine Herde, die immer weiterzieht, darf die Figur nicht endlos mitnehmen. */
+    @Test
+    public void herdStaysAroundTheStart() {
+        cow("wanderer", 0.5, 4.5);
+        g.give(3, "wheat", 5);
+        k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 8)).run(0);
+        for (int i = 0; i < 2000 && k.engine.state() == Engine.State.RUNNING; i++) {
+            Mob m = g.mobs.remove(0);
+            g.mobs.add(new Mob(m.id(), m.type(), m.x(), m.y(), m.z() + 0.2, m.height(), 0, m.handle()));
+            k.more(1);
+        }
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertTrue("" + g.pz, g.pz < 12);
+    }
+
+    // ---------------------------------------------------------------- Füllen
+
+    private void fill(String a, String b, int n) {
+        g.give(9, "cobblestone", 64);
+        g.give(10, "cobblestone", 64);
+        k.start(k.b("var.set", "v", "A", "x", a), k.b("var.set", "v", "B", "x", b),
+                k.b("act.fill", "a", "A", "b", "B", "item", "cobblestone", "n", n));
+    }
+
+    private void filled(int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    assertEquals("Lücke bei " + x + " " + y + " " + z, "cobblestone", g.id(x, y, z));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void laysAFloor() {
+        everyWay(4000, n -> fill("-2 64 -2", "2 64 2", 1), () -> {
+            filled(-2, 64, -2, 2, 64, 2);
+            assertEquals("kein Block zu viel", 128 - 25, Hands.count(g, "cobblestone"));
+            assertEquals("schaut wieder wie vorher", 0, Head.wrap(g.yaw), 2.05);
+        });
+    }
+
+    @Test
+    public void buildsAWallWithoutScaffolding() {
+        everyWay(6000, n -> fill("-3 64 3", "3 64 3", 5), () -> {
+            filled(-3, 64, 3, 3, 68, 3);
+            assertEquals("kein Block zu viel", 128 - 35, Hands.count(g, "cobblestone"));
+        });
+    }
+
+    @Test
+    public void fillsAHoleWhileStandingInIt() {
+        everyWay(6000, n -> {
+            g.fill(-1, 61, -1, 1, 63, 1, "air");
+            g.py = 61;
+            fill("-1 61 -1", "1 63 1", 1);
+        }, () -> {
+            filled(-1, 61, -1, 1, 63, 1);
+            assertTrue("steht oben", g.py >= 63.9);
+        });
+    }
+
+    @Test
+    public void closesAHoleInTheGroundFromTheEdge() {
+        everyWay(6000, n -> {
+            g.fill(2, 40, -1, 5, 63, 2, "air");
+            fill("2 64 -1", "5 64 2", 0);
+        }, () -> {
+            filled(2, 63, -1, 5, 63, 2);
+            assertEquals("nur die oberste Schicht", 128 - 16, Hands.count(g, "cobblestone"));
+            assertTrue("nicht hineingefallen", g.py >= 63.9);
+        });
+    }
+
+    @Test
+    public void buildsAPlatformOverTheVoid() {
+        everyWay(12000, n -> {
+            g.fill(-6, 40, 2, 6, 63, 12, "air");
+            fill("-2 64 2", "2 64 6", 0);
+        }, () -> {
+            filled(-2, 63, 2, 2, 63, 6);
+            assertEquals("kein Block zu viel", 128 - 25, Hands.count(g, "cobblestone"));
+            assertTrue("nicht hinuntergefallen", g.py >= 63.9);
+        });
+    }
+
+    @Test
+    public void fillKeepsWhatIsThereAndSkipsWhatItCannotReach() {
+        g.set(1, 64, 0, "oak_log");
+        g.set(2, 64, 0, "short_grass");
+        fill("-1 64 0", "3 64 0", 1);
+        k.run(2000);
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        assertEquals("oak_log", g.id(1, 64, 0));
+        assertEquals("Gras wird ersetzt", "cobblestone", g.id(2, 64, 0));
+
+        // Unter einer niedrigen Decke geht die Figur aus der Lücke heraus, statt zu springen.
+        fresh(-1);
+        g.fill(-1, 66, -4, 1, 66, 1, "bedrock");
+        g.fill(-1, 64, -4, -1, 65, 1, "bedrock");
+        g.fill(1, 64, -4, 1, 65, 1, "bedrock");
+        g.fill(0, 64, -4, 0, 65, -4, "bedrock");
+        fill("0 64 -3", "0 64 0", 1);
+        k.run(3000);
+        assertEquals("Fertig.", k.engine.notice().text().de());
+        filled(0, 64, -3, 0, 64, 0);
+    }
+
+    @Test
+    public void fillSaysWhenTheBlocksRunOut() {
+        g.give(0, "cobblestone", 3);
+        k.start(k.b("var.set", "v", "A", "x", "0 64 2"), k.b("var.set", "v", "B", "x", "3 64 4"),
+                k.b("act.fill", "a", "A", "b", "B", "item", "cobblestone", "n", 1)).run(1000);
+        assertEquals("Nicht im Inventar: cobblestone", k.error());
+        fresh(-1);
+        g.give(0, "cobblestone", 3);
+        k.start(k.b("var.set", "v", "A", "x", "0 64 2"), k.b("var.set", "v", "B", "x", "70 64 4"),
+                k.b("act.fill", "a", "A", "b", "B", "item", "cobblestone", "n", 1)).run(100);
+        assertEquals("Der Bereich ist zu groß. Höchstens 64 Blöcke je Richtung gehen auf einmal.", k.error());
+    }
+
+    /** "Fertig" wäre falsch, wenn gar nichts passiert ist. */
+    @Test
+    public void bigJobsComplainWhenNothingWorks() {
+        fill("30 90 30", "31 90 31", 1);
+        k.run(3000);
+        assertEquals("Ich finde keinen Weg dorthin.", k.error());
+
+        fresh(-1);
+        g.fill(30, 90, 30, 31, 90, 31, "stone");
+        corners("30 90 30", "31 90 31");
+        k.run(3000);
+        assertEquals("Ich finde keinen Weg dorthin.", k.error());
+
+        fresh(-1);
+        g.give(9, "diamond", 5);
+        k.start(k.b("var.set", "v", "A", "x", "0 64 2"), k.b("var.set", "v", "B", "x", "4 64 6"),
+                k.b("act.fill", "a", "A", "b", "B", "item", "diamond", "n", 1)).run(3000);
+        assertEquals("Hier lässt sich nichts platzieren. Stehst du im Weg?", k.error());
+    }
+
+    @Test
+    public void buildsIntoGrass() {
+        for (String where : List.of("front", "left", "back")) {
+            fresh(-1);
+            g.fill(-3, 64, -3, 3, 64, 3, "short_grass");
+            g.give(2, "cobblestone", 5);
+            k.start(k.b("act.place", "item", "cobblestone", "where", where)).run(100);
+            assertNull(where + ": " + k.error(), k.error());
+            int[] p = where.equals("front") ? new int[] {0, 1} : where.equals("left") ? new int[] {1, 0} : new int[] {0, -1};
+            assertEquals(where, "cobblestone", g.id(p[0], 64, p[1]));
+        }
+    }
+
+    // ---------------------------------------------------------------- Zuckerrohr, Melonen und Kürbisse
+
+    @Test
+    public void harvestLeavesTheLowestPieceOfSugarCane() {
+        everyWay(4000, n -> {
+            g.fill(2, 64, 2, 2, 66, 4, "sugar_cane");
+            g.set(-3, 64, 3, "sugar_cane");
+            g.set(-3, 64, 1, "melon");
+            g.set(-3, 64, 0, "pumpkin");
+            g.set(-3, 64, -1, "carved_pumpkin");
+            k.start(k.b("act.harvest", "n", 6));
+        }, () -> {
+            for (int z = 2; z <= 4; z++) {
+                assertEquals("sugar_cane", g.id(2, 64, z));
+                assertEquals("air", g.id(2, 65, z));
+            }
+            assertEquals("ein einzelnes Rohr wächst noch", "sugar_cane", g.id(-3, 64, 3));
+            assertEquals("air", g.id(-3, 64, 1));
+            assertEquals("air", g.id(-3, 64, 0));
+            assertEquals("Schnitzereien sind keine Ernte", "carved_pumpkin", g.id(-3, 64, -1));
+        });
+    }
+
+    @Test
+    public void keepMiningRipePlantsTakesUpperSugarCaneOnly() {
+        g.fill(0, 64, 2, 0, 65, 2, "sugar_cane");
+        k.start(k.b("move.angle", "yaw", 0, "pitch", 5), k.b("act.keepmine", "on", "on", "block", Ids.RIPE), k.b("ctl.wait", "n", 1),
+                k.b("move.angle", "yaw", 0, "pitch", 38), k.b("ctl.wait", "n", 1), k.b("ctl.stop")).run(200);
+        assertEquals("air", g.id(0, 65, 2));
+        assertEquals("sugar_cane", g.id(0, 64, 2));
+    }
+
+    // ---------------------------------------------------------------- Tasten und Fenster
+
+    @Test
+    public void pressesAKeyAndWaitsWhileThePlayerTypes() {
+        k.start(k.b("act.key", "key", "key.keyboard.g", "n", 0.5), k.b("act.say", "text", "weiter")).run(100);
+        assertEquals(2, g.keyLog.size());
+        assertTrue(g.keyLog.get(0).startsWith("+key.keyboard.g@") && g.keyLog.get(1).startsWith("-key.keyboard.g@"));
+        assertEquals("halbe Sekunde", 10, at(1) - at(0));
+        g.keyLog.clear();
+        g.typing = true;
+        k.run(60);
+        assertTrue("kommt nicht im Chat an", g.keyLog.isEmpty());
+        assertEquals(Engine.State.RUNNING, k.engine.state());
+        g.typing = false;
+        k.more(60);
+        assertEquals(2, g.keyLog.size());
+    }
+
+    private int at(int i) {
+        String s = g.keyLog.get(i);
+        return Integer.parseInt(s.substring(s.indexOf('@') + 1));
+    }
+
+    @Test
+    public void stoppingReleasesThePressedKey() {
+        k.start(k.b("act.key", "key", "key.keyboard.w", "n", 100)).run(20);
+        assertEquals(1, g.keyLog.size());
+        k.engine.stop(Txt.same("aus"));
+        assertEquals(2, g.keyLog.size());
+        assertTrue(g.keyLog.get(1).startsWith("-key.keyboard.w"));
+    }
+
+    @Test
+    public void clicksInMenusAndReadsThem() {
+        everyWay(200, n -> {
+            g.chestOpen = true;
+            g.title = "Servermenü";
+            g.names.put(13, "Bestätigen");
+            g.chest.set(13, new Item("lime_wool", 1, 0, 0, false));
+            g.chest.set(2, new Item("diamond", 5, 0, 0, false));
+            k.start(k.b("inv.click", "how", "left", "n", 14), k.b("inv.click", "how", "right", "n", 1),
+                    k.b("inv.click", "how", "shift", "n", 3), k.b("act.say", "text", k.b("sen.title")),
+                    k.b("act.say", "text", k.b("sen.shown", "what", "name", "n", 14)),
+                    k.b("act.say", "text", k.b("sen.shown", "what", "id", "n", 14)),
+                    k.b("act.say", "text", k.b("sen.shown", "what", "count", "n", 14)),
+                    k.b("act.say", "text", k.b("sen.shown", "what", "id", "n", 99)));
+        }, () -> {
+            assertEquals(List.of("LEFT 13", "RIGHT 0", "SHIFT 2"), g.windowClicks);
+            assertEquals(5, Hands.count(g, "diamond"));
+            assertEquals(List.of("Servermenü", "Bestätigen", "lime_wool", "1", ""), g.said);
+        });
+    }
+
+    @Test
+    public void windowBlocksWaitForTheWindowAndComplainWithoutOne() {
+        k.start(k.b("inv.click", "n", 1), k.b("act.say", "text", "da")).run(20);
+        assertEquals("ein Menü öffnet sich oft erst nach einem Moment", Engine.State.RUNNING, k.engine.state());
+        g.chestOpen = true;
+        k.more(30);
+        assertEquals(List.of("da"), g.said);
+        g.chestOpen = false;
+        k.run(100);
+        assertEquals("Öffne zuerst einen Behälter.", k.error());
+        g.chestOpen = true;
+        k.project.scripts.clear();
+        k.start(k.b("inv.click", "n", 28)).run(100);
+        assertEquals("Dieses Fenster hat keinen Platz 28, nur 1 bis 27.", k.error());
+    }
+
+    /** Wie an der Steinsäge: Das Ergebnis legt der Server erst einen Moment nach der Wahl hinein. */
+    @Test
+    public void choosesAnOptionAndWaitsForTheResult() {
+        everyWay(200, n -> {
+            g.chestOpen = true;
+            g.options = 4;
+            g.answer = new Item("stone_bricks", 4, 0, 0, false);
+            k.start(k.b("inv.choose", "n", 3), k.b("inv.take", "item", "stone_bricks"));
+        }, () -> {
+            assertEquals(List.of(2), g.chosen);
+            assertEquals(4, Hands.count(g, "stone_bricks"));
+        });
+        k.project.scripts.clear();
+        k.start(k.b("inv.choose", "n", 9)).run(100);
+        assertEquals("Angebot 9 geht gerade nicht. Liegt alles Nötige im Fenster?", k.error());
+    }
+
     // ---------------------------------------------------------------- Ereignisse, Chat, Sensoren
 
     @Test

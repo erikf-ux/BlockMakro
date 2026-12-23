@@ -78,15 +78,32 @@ Das ist nur für das Aussehen gedacht. Auf Servern, die Makros verbieten, bleibe
 
 | Block | Was er macht |
 | --- | --- |
-| ernte und säe im Umkreis 8 | erntet alles Reife, sät neu und sammelt ein |
+| ernte und säe im Umkreis 8 | erntet Felder, Melonen, Kürbisse und Zuckerrohr, sät neu und sammelt ein |
+| klicke mit Weizen auf alle Kuh im Umkreis 8 | geht reihum zu jedem Tier: füttern, scheren oder melken |
 | angle einmal | auswerfen, auf den Biss warten, einholen |
 | baue 5 Blöcke nach oben | Turm unter dir bauen |
 | baue 10 Blöcke Brücke | schleichend über einen Abgrund bauen |
 | baue alles zwischen Ort 1 und Ort 2 ab | einen Bereich ausheben, immer mit dem besten Werkzeug |
+| fülle alles zwischen Ort 1 und Ort 2 mit Bruchstein | Böden, Mauern und Plattformen bauen oder Löcher füllen |
 | tausche beim Händler Angebot 1, so oft es geht | handeln, nach „klicke rechts auf Dorfbewohner“ |
 | ziehe die beste Rüstung an | vergleicht alles im Inventar |
 
 **Orte merken:** „merke diesen Ort in Ort 1“ speichert, wo du stehst. „laufe zum Ort Ort 1“ bringt dich zurück, und mit „für jeden Eintrag“ läufst du eine ganze Liste von Orten ab.
+
+**Bereiche füllen:** Bei „1 Blöcke hoch“ entsteht eine Schicht auf dem Boden, mit 4 eine Mauer oder ein Klotz. Bei 0 wird der Boden selbst ergänzt, zum Beispiel über einem Loch. In Gruben, die tiefer als drei Blöcke sind, springt die Figur nicht hinunter.
+
+## Tasten und Fenster
+
+Was kein eigener Block kann, geht oft mit einem Tastendruck oder einem Klick im Fenster:
+
+| Block | Wozu |
+| --- | --- |
+| drücke Taste F für 0,1 Sekunden | löst alles aus, was auf dieser Taste liegt, auch von anderen Mods |
+| klicke im Fenster links auf Platz 14 | Menüs auf Servern und besondere Behälter, Platz 1 ist oben links |
+| wähle Angebot 2 im Fenster | Steinsäge, Zaubertisch und Webstuhl |
+| Titel des Fensters, Name auf Platz 14 im Fenster | lesen, was gerade offen ist |
+
+Beispiel Zaubertisch: „öffne Behälter vorne“, „lege Diamantschwert in den Behälter“, „lege Lapislazuli in den Behälter“, „wähle Angebot 3 im Fenster“, „nimm Diamantschwert aus dem Behälter“.
 
 ## Haltbarkeit prüfen
 

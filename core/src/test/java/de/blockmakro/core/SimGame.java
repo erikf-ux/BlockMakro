@@ -52,6 +52,19 @@ public final class SimGame implements GameApi {
     /** Rechtsklicks: insgesamt und auf welche Mobs. */
     public int clicks;
     public final List<String> clicked = new ArrayList<>();
+    /** Tiere, die schon gefüttert sind. */
+    public final Set<Object> fed = new HashSet<>();
+    /** Offenes Fenster: Überschrift, Beschriftungen, Klicks und Angebote wie an der Steinsäge. */
+    public String title = "Truhe";
+    public final Map<Integer, String> names = new HashMap<>();
+    public final List<String> windowClicks = new ArrayList<>();
+    public int options;
+    public final List<Integer> chosen = new ArrayList<>();
+    public Item answer = Item.EMPTY;
+    private int answerAt = -1;
+    /** Simulierte Tasten mit Tick und ob der Spieler gerade selbst tippt. */
+    public final List<String> keyLog = new ArrayList<>();
+    public boolean typing;
     public final List<String> struck = new ArrayList<>();
     /** So viele Ticks braucht die Waffe zum Ausholen. */
     public int swing = 1;
@@ -163,6 +176,9 @@ public final class SimGame implements GameApi {
         }
         if (bobber >= 0) {
             bobber++;
+        }
+        if (ticks == answerAt) {
+            chest.set(1, answer);
         }
         pressDelay = Math.max(0, pressDelay - 1);
         if (pressing && pressDelay == 0 && using == 0) { // wie im Original kein neuer Klick, solange ein Item benutzt wird
@@ -394,7 +410,7 @@ public final class SimGame implements GameApi {
             case "water" -> new BlockInfo(id, 0, true, true, false, false, 100, 0, -1, false, true);
             case "lava" -> new BlockInfo(id, 0, true, false, true, true, 100, 0, -1, false, true);
             case "short_grass" -> new BlockInfo(id, 0, true, false, false, false, 0, 0, -1, false, true);
-            case "torch" -> new BlockInfo(id, 0, false, false, false, false, 0, 0, -1, false, true);
+            case "torch", "sugar_cane" -> new BlockInfo(id, 0, false, false, false, false, 0, 0, -1, false, true);
             case "wheat" -> new BlockInfo(id, 0, false, false, false, false, 0, age.getOrDefault(key(x, y, z), 0), 7, false, true);
             case "farmland" -> solid(id, 0.9375, 0.6, false);
             case "stone_slab" -> solid(id, 0.5, 2, false);
@@ -495,6 +511,7 @@ public final class SimGame implements GameApi {
         }
         return switch (b.id()) {
             case "short_grass" -> new double[] {0.125, 0.8};
+            case "sugar_cane" -> new double[] {0.125, 1};
             case "torch" -> new double[] {0.4, 0.6};
             case "wheat" -> new double[] {0, (b.age() + 1) / 8.0};
             default -> new double[] {0, Math.min(1, b.top())};
@@ -545,6 +562,11 @@ public final class SimGame implements GameApi {
             digging = Long.MIN_VALUE;
             wear();
             collect(b.id().equals("stone") ? "cobblestone" : b.id());
+            // Über einem abgebauten Rohr fällt der Rest herunter.
+            for (int y = h.y() + 1; b.id().equals("sugar_cane") && id(h.x(), y, h.z()).equals("sugar_cane"); y++) {
+                world.put(key(h.x(), y, h.z()), "air");
+                collect("sugar_cane");
+            }
         }
     }
 
@@ -569,6 +591,9 @@ public final class SimGame implements GameApi {
         if (h != null && !h.isBlock()) {
             clicked.add(h.mob().id());
             traderOpen |= h.mob().id().equals("villager");
+            if (h.mob().type() == Mob.Type.ANIMAL && inv[selected].id().equals("wheat") && fed.add(h.mob().handle())) {
+                take(selected, 1);
+            }
             return;
         }
         if (inv[selected].id().equals("fishing_rod")) {
@@ -600,7 +625,7 @@ public final class SimGame implements GameApi {
             return;
         }
         Item it = inv[selected];
-        if (it.empty()) {
+        if (it.empty() || it.id().equals("diamond")) {
             return;
         }
         int[] f = FACES[h.face()];
@@ -746,6 +771,44 @@ public final class SimGame implements GameApi {
     @Override
     public int containerSize() {
         return chestOpen ? 27 : traderOpen ? 3 : -1;
+    }
+
+    @Override
+    public String containerTitle() {
+        return containerSize() >= 0 ? title : "";
+    }
+
+    @Override
+    public String containerName(int slot) {
+        return names.getOrDefault(slot, chest.get(slot).id());
+    }
+
+    @Override
+    public void clickContainer(int slot, Click click) {
+        windowClicks.add(click + " " + slot);
+        if (click == Click.SHIFT) {
+            quickMove(true, slot);
+        }
+    }
+
+    @Override
+    public boolean choose(int option) {
+        if (option >= options) {
+            return false;
+        }
+        chosen.add(option);
+        answerAt = ticks + 4;
+        return true;
+    }
+
+    @Override
+    public void press(String key, boolean down) {
+        keyLog.add((down ? "+" : "-") + key + "@" + ticks);
+    }
+
+    @Override
+    public boolean typing() {
+        return typing;
     }
 
     @Override

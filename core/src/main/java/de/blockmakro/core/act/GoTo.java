@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Läuft mit Wegsuche zu einem Ziel und weicht dabei Hindernissen aus. */
 public final class GoTo implements Task {
@@ -32,7 +33,7 @@ public final class GoTo implements Task {
 
     private final PathFinder.Goal goal;
     private final int maxNodes;
-    /** Am Ende genau in die Blockmitte stellen? */
+    /** Am Ende genau in die Blockmitte stellen? Sonst rutscht die Figur mit Schwung noch etwas weiter. */
     private final boolean exact;
     private PathFinder finder;
     private List<PathFinder.Node> path;
@@ -57,6 +58,16 @@ public final class GoTo implements Task {
     /** Läuft auf oder direkt neben diesen Block. */
     static Task beside(int[] p) {
         return new GoTo(PathFinder.near(p[0] + 0.5, p[1], p[2] + 0.5, 1.2), false, MAX_NODES);
+    }
+
+    /** Läuft direkt neben eine dieser Stellen, aber nicht hinein. Sie sind nach Entfernung sortiert. */
+    static Task aside(List<int[]> targets) {
+        return new GoTo(PathFinder.aside(targets.subList(0, Math.min(MAX_TARGETS, targets.size()))), true, MAX_NODES);
+    }
+
+    /** Läuft in dieses Rechteck, mit den Füßen auf dieser Höhe. */
+    static Task onto(int[] min, int[] max, int feet) {
+        return new GoTo(PathFinder.onto(min, max, feet), true, MAX_NODES);
     }
 
     /** So weit weg darf ein Block nach dem Hinlaufen noch sein. */
@@ -200,8 +211,7 @@ public final class GoTo implements Task {
                 int x = center[0] - radius + index % width;
                 int z = center[2] - radius + index / width % width;
                 int y = center[1] - height + index / width / width;
-                BlockInfo b = g.block(x, y, z);
-                if (!b.air() && b.matches(pattern)) {
+                if (!g.block(x, y, z).air() && g.fits(pattern, x, y, z)) {
                     found.add(new int[] {x, y, z});
                 }
             }
@@ -298,9 +308,10 @@ public final class GoTo implements Task {
 
     /** Läuft zum nächsten Mob und folgt ihm, wenn er weitergeht. Unerreichbare werden übersprungen. */
     public static Task mob(String pattern, double radius) {
-        if (pattern.equals("#item")) {
-            return collect(radius, 1);
-        }
+        return pattern.equals("#item") ? collect(radius, 1) : mob(m -> m.matches(pattern), radius);
+    }
+
+    static Task mob(Predicate<Mob> who, double radius) {
         return new Task() {
             private final Set<Object> unreachable = new HashSet<>();
             private GoTo walk;
@@ -340,7 +351,7 @@ public final class GoTo implements Task {
 
             private Mob nearest(GameApi g) {
                 for (Mob m : g.mobs(radius)) {
-                    if (m.matches(pattern) && !unreachable.contains(m.handle())) {
+                    if (who.test(m) && !unreachable.contains(m.handle())) {
                         return m;
                     }
                 }

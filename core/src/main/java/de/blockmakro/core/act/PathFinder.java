@@ -354,6 +354,50 @@ public final class PathFinder {
         };
     }
 
+    /** Direkt neben eine dieser Stellen, höchstens einen Block höher oder tiefer, mit Blick darauf. */
+    public static Goal aside(List<int[]> targets) {
+        return new Goal() {
+            @Override
+            public boolean reached(PathFinder f, Node n) {
+                for (int[] t : targets) {
+                    if (Math.abs(n.x - t[0]) + Math.abs(n.z - t[2]) == 1 && Math.abs(n.feet - t[1]) <= 1.1
+                            && f.sees(n, t[0], t[1], t[2])) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            @Override
+            public double rest(int x, int y, int z) {
+                double min = Double.MAX_VALUE;
+                for (int[] t : targets) {
+                    min = Math.min(min, walk(x - t[0], y - t[1], z - t[2]));
+                }
+                return Math.max(0, min - 2);
+            }
+        };
+    }
+
+    /** Irgendwo in dieses Rechteck, mit den Füßen genau auf dieser Höhe. */
+    public static Goal onto(int[] min, int[] max, int feet) {
+        return new Goal() {
+            @Override
+            public boolean reached(PathFinder f, Node n) {
+                return outside(n.x, 0) + outside(n.z, 2) == 0 && Math.abs(n.feet - feet) < 0.6;
+            }
+
+            private int outside(int v, int axis) {
+                return Math.max(0, Math.max(min[axis] - v, v - max[axis]));
+            }
+
+            @Override
+            public double rest(int x, int y, int z) {
+                return walk(outside(x, 0), Math.max(0, Math.abs(y - feet) - 1), outside(z, 2));
+            }
+        };
+    }
+
     /** In die Nähe eines Punktes, zum Beispiel zu einem Mob. */
     public static Goal near(double x, double y, double z, double radius) {
         return new Goal() {

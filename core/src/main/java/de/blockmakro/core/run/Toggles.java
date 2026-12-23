@@ -261,7 +261,7 @@ public final class Toggles {
             return false;
         }
         BlockInfo b = g.block(hit.x(), hit.y(), hit.z());
-        return b.matches(mine) && (b.hardness() >= 0 || g.creative());
+        return g.fits(mine, hit.x(), hit.y(), hit.z()) && (b.hardness() >= 0 || g.creative());
     }
 
     private void strike(Hit target) {
