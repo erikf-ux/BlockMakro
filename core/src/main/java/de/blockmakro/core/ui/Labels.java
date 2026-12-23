@@ -89,7 +89,7 @@ final class Labels {
     /** Lesbarer Text für den gewählten Wert eines Felds. */
     String value(InputDef in, String v) {
         return switch (in.kind()) {
-            case NUM -> Range.tidy(v, lang);
+            case NUM -> lang == Lang.EN ? Range.tidy(v, lang).replace(',', '.') : Range.tidy(v, lang).replace('.', ',');
             case TEXT -> v;
             case BOOL -> "";
             case MENU -> get(in.optionLabel(v));

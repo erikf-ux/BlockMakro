@@ -189,6 +189,9 @@ final class Box {
             int side = shape == Shape.BOOLEAN ? Painter.hexInset(rowH[row]) + 3 : PAD;
             int at = side;
             for (Part p : line) {
+                if (at > side && p.in == null && p.text.startsWith(",")) {
+                    at -= GAP - 1; // ein Komma gehört dicht an das Feld davor
+                }
                 p.x = at;
                 p.y = top + (rowH[row] - p.h) / 2;
                 at += p.w + GAP;

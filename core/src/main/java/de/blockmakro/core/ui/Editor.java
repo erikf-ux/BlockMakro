@@ -65,8 +65,8 @@ public final class Editor {
     private record Press(double x, double y, Box block, Box template, boolean single) {
     }
 
-    /** Feld, in das gerade getippt wird. */
-    private record SlotEdit(int blockId, InputDef in, Field field) {
+    /** Feld, in das gerade getippt wird, mit dem Wert und dem Text von vorher. */
+    private record SlotEdit(int blockId, InputDef in, Field field, String value, String shown) {
     }
 
     public Editor(Host host, Engine engine, Settings settings, Projects store) {
@@ -600,7 +600,8 @@ public final class Editor {
         if (slot != null) {
             Block b = work.project.find(slot.blockId);
             if (b != null && slot.in.kind() == Kind.NUM) {
-                b.lit.put(slot.in.name(), Range.clean(slot.field.text, settings.lang));
+                boolean same = slot.field.text.equals(slot.shown) && !slot.shown.isBlank();
+                b.lit.put(slot.in.name(), same ? slot.value : Range.clean(slot.field.text, settings.lang));
             }
             slot = null;
             work.commit();
@@ -616,8 +617,9 @@ public final class Editor {
     }
 
     private void editSlot(Block b, InputDef in) {
-        String v = labels.value(in, b.lit.getOrDefault(in.name(), ""));
-        slot = new SlotEdit(b.id, in, in.kind() == Kind.NUM ? Field.number(v) : Field.any(v, 200));
+        String value = b.lit.getOrDefault(in.name(), "");
+        String shown = labels.value(in, value);
+        slot = new SlotEdit(b.id, in, in.kind() == Kind.NUM ? Field.number(shown) : Field.any(shown, 200), value, shown);
         work.selected = b.id;
     }
 

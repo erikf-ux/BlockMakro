@@ -15,6 +15,10 @@ import java.util.Set;
 
 /** Alles mit der rechten Maustaste und der Waffe: platzieren, benutzen, essen, angreifen. */
 public final class Use {
+    private static final Set<String> DRINKS = Set.of("potion", "milk_bucket", "honey_bottle", "ominous_bottle");
+    /** So etwas spannt man eine Weile und lässt dann los. */
+    private static final Set<String> AIMED = Set.of("bow", "crossbow", "trident");
+
     private Use() {
     }
 
@@ -262,12 +266,13 @@ public final class Use {
     }
 
     /**
-     * Nimmt ein Item in die Hand und klickt einmal rechts. Was länger dauert, zum Beispiel ein Trank,
-     * wird ganz zu Ende benutzt. Ein Bogen schießt nach gut einer Sekunde.
+     * Nimmt ein Item in die Hand und klickt einmal rechts. Essen und Getränke werden ganz verbraucht, auch wenn
+     * vor der Figur eine Truhe steht. Ein Bogen schießt nach gut einer Sekunde.
      */
     public static Task item(String item) {
         return new Task() {
             private boolean clicked;
+            private int limit = 100;
             private int ticks;
 
             @Override
@@ -278,11 +283,15 @@ public final class Use {
                         return false;
                     }
                     clicked = true;
-                    g.use();
-                    g.holdUse(g.using());
+                    GameApi.Item held = g.item(g.slot());
+                    if (held.food() || DRINKS.contains(held.id())) {
+                        g.holdUse(true);
+                    } else {
+                        limit = AIMED.contains(held.id()) ? 28 : limit;
+                        g.use();
+                    }
                     return false;
                 }
-                int limit = Set.of("bow", "crossbow", "trident").contains(g.item(g.slot()).id()) ? 28 : 100;
                 if (!g.using() || ++ticks > limit) {
                     return true;
                 }

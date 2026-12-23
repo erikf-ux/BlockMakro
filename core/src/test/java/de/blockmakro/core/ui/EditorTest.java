@@ -256,6 +256,44 @@ public class EditorTest {
         assertEquals("leer wird 0", "0", walk.lit.get("n"));
     }
 
+    private String typed(Block b, String slot, String text) {
+        clickSlot(b, slot);
+        press(Keys.A, true);
+        type(text);
+        render(0, 0); // mit dem Hinweis unter dem Feld
+        press(Keys.ENTER, false);
+        return b.lit.get(slot);
+    }
+
+    @Test
+    public void numberFieldsTakeRanges() {
+        Block walk = fromPalette("move.walk", e.work.left + 60, e.work.top + 60);
+        assertEquals("2 bis 5", typed(walk, "n", "2-5"));
+        assertEquals("0,5 bis 1.5", typed(walk, "n", "0,5 to 1.5"));
+        assertEquals("nur halb getippt", "3", typed(walk, "n", "3 bi"));
+        assertEquals("-4", typed(walk, "n", "-4"));
+        assertEquals("-4 bis 4", typed(walk, "n", "-4 - 4"));
+        assertEquals("0", typed(walk, "n", "bis"));
+        assertEquals("andere Buchstaben kommen nicht an", "12", typed(walk, "n", "1axyz2"));
+        e.setLanguage(Lang.EN);
+        assertEquals("7 to 9", typed(walk, "n", "7-9"));
+        e.setLanguage(Lang.DE);
+        assertEquals("7 bis 9", e.labels.value(walk.def.input("n"), walk.lit.get("n")));
+    }
+
+    @Test
+    public void justLookingIntoAFieldChangesNothing() {
+        Block offset = fromPalette("nat.offset", e.work.left + 60, e.work.top + 60);
+        assertEquals("deutsches Komma", "0,5", e.labels.value(offset.def.input("a"), offset.lit.get("a")));
+        int changes = e.work.changes;
+        clickSlot(offset, "a");
+        press(Keys.ENTER, false);
+        assertEquals("0.5", offset.lit.get("a"));
+        assertEquals("kein Schritt zum Rückgängigmachen", changes, e.work.changes);
+        assertEquals("0,7", typed(offset, "a", "0,7"));
+        assertEquals(changes + 1, e.work.changes);
+    }
+
     private void clickSlot(Block b, String slot) {
         Box at = box(b);
         for (Box.Part p : at.parts) {
@@ -629,5 +667,25 @@ public class EditorTest {
         assertEquals("#logs", search("stamm"));
         assertEquals("geht auch mit der Id", "crafting_table", search("crafting table"));
         assertNull("ohne Text bleibt alles, wie es war", search(""));
+        assertEquals("nur bei Blöcken in der Welt", "#ripe", search("reife"));
+        e.dialogs.pick(Library.get("inv.put").input("item"), "*", v -> { });
+        type("reife");
+        press(Keys.ENTER, false);
+        assertTrue("reife Pflanzen gibt es nicht als Item", e.dialogs.isOpen());
+    }
+
+    @Test
+    public void everyExampleCanBeReachedInTheHelp() {
+        for (int[] size : new int[][] {{960, 540}, {427, 240}}) {
+            e.resize(size[0], size[1]);
+            e.dialogs.help();
+            render(size[0] / 2.0 - 100, size[1] / 2.0);
+            e.wheel(size[0] / 2.0 - 100, size[1] / 2.0, -50, false, false);
+            render(size[0] / 2.0 - 100, size[1] / 2.0);
+            // Der unterste Eintrag liegt direkt über dem Knopf für das Tutorial.
+            int bottom = (size[1] + Math.min(300, size[1] - 10)) / 2 - 10 - 34;
+            click(size[0] / 2.0 - 100, bottom);
+            assertTrue(e.work.project.name, e.work.project.name.startsWith("Grube ausheben"));
+        }
     }
 }

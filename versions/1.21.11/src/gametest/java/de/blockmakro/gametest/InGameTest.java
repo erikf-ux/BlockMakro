@@ -62,11 +62,30 @@ public final class InGameTest implements FabricClientGameTest {
             test("dauerabbau", this::toggledMining);
             test("dauerabbau_nebenbei", this::miningBesideOtherWork);
             test("einsammeln", this::collecting);
+            test("seitwaerts", this::miningSideways);
+            test("natuerlich", this::naturalMovement);
+            test("dauerschlagen", this::toggledHitting);
+            test("rechtsklick", this::toggledRightClick);
+            test("umschalten_maus", this::toggledMouseOption);
+            test("angeln", this::fishing);
+            test("ernten", this::harvesting);
+            test("turm_block", this::pillar);
+            test("bruecke", this::bridge);
+            test("grube", this::area);
+            test("ruestung", this::armor);
+            test("handel", this::trading);
+            test("benutzen", this::usingItems);
+            test("chat", this::chatMessages);
+            test("zustand", this::states);
             test("beispiel_baumfaeller", this::exampleLumberjack);
             test("beispiel_aufpasser", this::exampleGuard);
             test("beispiel_stripmine", this::exampleStripMine);
             test("beispiel_treppe", this::exampleStairs);
             test("beispiel_generator", this::exampleGenerator);
+            test("beispiel_seitwaerts", this::exampleSideways);
+            test("beispiel_angler", this::exampleAngler);
+            test("beispiel_monsterfarm", this::exampleMonsterFarm);
+            test("beispiel_grube", this::examplePit);
             // Erst jetzt groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
             context.getInput().resizeWindow(1920, 1080);
             context.waitTicks(5);
@@ -74,7 +93,10 @@ public final class InGameTest implements FabricClientGameTest {
             test("maus", this::buildWithMouse);
             test("offener_editor", this::runWithOpenEditor);
             test("beispiel_oeffnen", this::openExampleFromHelp);
+            test("editor_bereich", this::typeRange);
         }
+        // Ganz am Ende und in einer eigenen Welt, denn danach ist die Figur draußen.
+        test("verlassen", this::leaving);
         if (!failures.isEmpty()) {
             throw new AssertionError(String.join("\n", failures));
         }
@@ -100,7 +122,9 @@ public final class InGameTest implements FabricClientGameTest {
 
     private void once(String name, Runnable body) {
         try {
-            reset();
+            if (!name.equals("verlassen")) {
+                reset();
+            }
             body.run();
             System.out.println("[BlockMakro-Test] ok: " + name);
         } catch (RuntimeException | AssertionError e) {
@@ -776,13 +800,13 @@ public final class InGameTest implements FabricClientGameTest {
         drag(109, 72, 409, 112);     // wenn Makro startet
         category(1);
         drag(109, 66, 413, 135);     // gehe vorwärts darunter
-        category(4);
-        drag(112, 200, 416, 151);    // solange darunter
         category(5);
+        drag(112, 229, 416, 151);    // solange darunter
+        category(6);
         drag(115, 89, 467, 154);     // ist Block vorne frei in die Bedingung
         category(1);
         drag(109, 66, 421, 179);     // gehe vorwärts in die Schleife
-        category(2);
+        category(3);
         drag(109, 66, 413, 210);     // baue ab unter die Schleife
         String built = projectText();
         check(built.startsWith("event.start{} move.walk{dir=forward, n=1} ctl.while{c=} sen.free{where=front} move.walk{dir=forward, n=1} act.mine"),
@@ -818,7 +842,7 @@ public final class InGameTest implements FabricClientGameTest {
         check(context.computeOnClient(mc -> mc.screen instanceof EditorScreen), "Esc im Menü schließt den Editor");
 
         // Item-Auswahl ansehen
-        category(5);
+        category(6);
         drag(115, 64, 415, 300);     // ist Block vorne Stein frei ablegen
         click(520, 300);
         context.waitTicks(3);
@@ -890,16 +914,492 @@ public final class InGameTest implements FabricClientGameTest {
         openEditor();
         context.getInput().pressKey(GLFW.GLFW_KEY_F1);
         context.waitTicks(3);
-        click(385, 366);
+        cursor(385, 300);
+        context.getInput().scroll(-20); // die Liste ist länger als das Fenster
+        context.waitTicks(3);
+        context.takeScreenshot("editor_hilfe_unten");
+        click(385, 238);
         context.waitTicks(3);
         String name = context.computeOnClient(mc -> BlockMakroClient.editor().project().name);
-        check(name.startsWith("Bruchstein-Generator"), "geöffnet ist " + name);
-        category(2);
-        cursor(700, 480);
-        context.takeScreenshot("editor_generator");
-        category(5);
-        cursor(200, 264);
+        check(name.startsWith("Seitwärts ernten"), "geöffnet ist " + name);
+        context.runOnClient(mc -> BlockMakroClient.editor().settings.easy = false);
+        try {
+            category(2);
+            cursor(200, 72);
+            context.waitTicks(20);
+            context.takeScreenshot("editor_natuerlich");
+            category(3);
+            cursor(700, 480);
+            context.waitTicks(3);
+            context.takeScreenshot("editor_aktionen");
+        } finally {
+            context.runOnClient(mc -> BlockMakroClient.editor().settings.easy = true);
+        }
+    }
+
+    /** Einen Bereich wie "2 bis 5" in ein Zahlenfeld tippen, einmal kurz mit Strich und einmal ausgeschrieben. */
+    private void typeRange() {
+        context.runOnClient(mc -> {
+            Project p = BlockMakroClient.editor().project();
+            p.scripts.clear();
+            p.zoom = 1;
+            p.viewX = 0;
+            p.viewY = 0;
+        });
+        openEditor();
+        category(1);
+        drag(109, 66, 413, 135);
+        String[][] cases = {{"2-5", "n=2 bis 5}"}, {"0,5 bis 1,5", "n=0,5 bis 1,5}"}, {"3 bi", "n=3}"}, {"x7y", "n=7}"}};
+        for (String[] c : cases) {
+            click(518, 132);
+            control(GLFW.GLFW_KEY_A);
+            context.getInput().typeChars(c[0]);
+            context.waitTicks(3);
+            context.takeScreenshot("editor_bereich_" + c[1].replaceAll("[^0-9]", ""));
+            context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+            context.waitTicks(2);
+            check(projectText().contains(c[1]), c[0] + " ergibt " + projectText());
+        }
+    }
+
+    // ---------------------------------------------------------------- Dauerfunktionen und natürliche Bewegungen
+
+    private void start(Block... blocks) {
+        project.scripts.clear();
+        addScript(b("event.start"), blocks);
+        begin();
+    }
+
+    private void addScript(Block hat, Block... blocks) {
+        hat.setNext(chain(blocks));
+        project.scripts.add(hat);
+    }
+
+    private void begin() {
+        ProjectIO.addMissingNames(project);
+        context.runOnClient(mc -> BlockMakroClient.engine().start(project));
+    }
+
+    private boolean running() {
+        return context.computeOnClient(mc -> BlockMakroClient.engine().state() == Engine.State.RUNNING);
+    }
+
+    private double[] view() {
+        return context.computeOnClient(mc -> new double[] {mc.player.getYRot(), mc.player.getXRot()});
+    }
+
+    private String slot(int i) {
+        return context.computeOnClient(mc -> BlockMakroClient.game().item(i).id());
+    }
+
+    /** Der Blick bleibt vorne, die Figur läuft nach links und lässt dabei keinen Stein stehen. */
+    private void miningSideways() {
+        for (String natural : List.of("off", "on")) {
+            command("clear @a");
+            command("tp @a 0.5 " + Y + " 0.5 0 0");
+            command("give @a iron_pickaxe");
+            command("fill -1 " + (Y + 1) + " 1 8 " + (Y + 1) + " 1 stone");
+            context.waitTicks(10);
+            start(b("nat.on", "on", natural), b("inv.tool", "where", "front_up"), b("act.keepmine", "on", "on"),
+                    b("move.keep", "dir", "left", "on", "on"),
+                    b("ctl.waituntil", "c", b("op.gt", "a", b("sen.pos", "axis", "x"), "b", 10)), b("ctl.stop"));
+            context.waitTicks(60);
+            if (natural.equals("on")) {
+                context.takeScreenshot("spiel_seitwaerts");
+            }
+            context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 900);
+            for (int x = 0; x <= 8; x++) {
+                check(block(x, Y + 1, 1).equals("air"), "natürlich " + natural + ": Stein " + x + " steht noch");
+            }
+            check(block(-1, Y + 1, 1).equals("stone"), "rechts vom Start abgebaut");
+            double[] v = view();
+            check(Math.abs(v[0]) < 2.1 && Math.abs(v[1]) < 2.1, "schaut nicht mehr nach vorne: " + v[0] + " / " + v[1]);
+            double z = context.computeOnClient(mc -> mc.player.getZ());
+            check(Math.abs(z - 0.5) < 0.3, "von der Linie abgekommen: z = " + z);
+        }
+    }
+
+    private void naturalMovement() {
+        start(b("nat.on", "on", "on"), in(b("ctl.repeat", "n", 8), b("move.turn", "dir", "right", "n", 90)));
+        List<Double> steps = new ArrayList<>();
+        double before = view()[0];
+        for (int i = 0; i < 1200 && running(); i++) {
+            context.waitTick();
+            double now = view()[0];
+            steps.add(Math.round(Math.abs(now - before) * 100) / 100.0);
+            before = now;
+        }
+        double fastest = steps.stream().mapToDouble(d -> d).max().orElse(0);
+        System.out.println("[BlockMakro-Test] Drehungen in " + steps.size() + " Ticks, höchstens " + fastest + " Grad je Tick, Ende bei " + before);
+        check(fastest <= 21.1 && fastest > 8, "Tempo " + fastest);
+        check(steps.stream().distinct().count() > 25, "zu gleichmäßig: " + steps);
+        check(Math.abs(before - 720) < 2.1, "Abweichungen summieren sich: " + before);
+        run(1500, b("nat.on", "on", "on"), in(b("ctl.repeat", "n", 4), b("move.walk", "n", 4), b("move.turn", "dir", "right", "n", 90)),
+                b("nat.look"));
+        double[] p = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+        check(Math.floor(p[0]) == 0 && Math.floor(p[1]) == 0, "falscher Block: " + p[0] + " " + p[1]);
+        check(Math.abs(view()[0] - before - 360) < 2.1, "Blick nach dem Umsehen: " + view()[0] + ", vorher " + before);
+    }
+
+    private void toggledHitting() {
+        command("give @a diamond_sword");
+        for (String x : List.of("-1.6", "2.6")) {
+            command("summon husk " + x + " " + Y + " 1.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b}");
+        }
+        command("summon villager 0.5 " + Y + " 2.6 {NoAI:1b,Silent:1b}");
+        context.waitTicks(10);
+        run(1200, b("nat.on", "on", "on"), b("inv.weapon"), b("act.keephit", "on", "on", "mob", "#hostile", "a", 0, "b", 0.2),
+                in(b("ctl.while", "c", b("sen.mob", "mob", "#hostile", "n", 5)), b("move.lookmob", "mob", "#hostile", "n", 5)),
+                b("act.keephit", "on", "off"));
+        check(context.computeOnClient(mc -> clear()), "Wüstenzombies leben noch");
+        check(context.computeOnClient(mc -> BlockMakroClient.game().mobs(6).stream().anyMatch(m -> m.id().equals("villager")
+                && m.handle() instanceof net.minecraft.world.entity.LivingEntity v && v.getHealth() == v.getMaxHealth())),
+                "der Dorfbewohner wurde getroffen");
+    }
+
+    /** Beim Laufen säen: rechte Maustaste halten und auf den Acker schauen. */
+    private void toggledRightClick() {
+        command("fill -1 " + (Y - 1) + " 1 9 " + (Y - 1) + " 1 farmland[moisture=7]");
+        command("give @a wheat_seeds 32");
+        command("tp @a 0.5 " + Y + " 0.5 0 59");
+        context.waitTicks(10);
+        run(300, b("inv.hold", "item", "wheat_seeds"), b("act.keepuse", "on", "on"), b("move.keep", "dir", "left", "on", "on"),
+                b("ctl.waituntil", "c", b("op.gt", "a", b("sen.pos", "axis", "x"), "b", 8)), b("ctl.stop"));
+        int sown = 0;
+        for (int x = 0; x <= 8; x++) {
+            sown += block(x, Y, 1).equals("wheat") ? 1 : 0;
+        }
+        check(sown >= 8, "nur " + sown + " von 9 gesät");
+        check(context.computeOnClient(mc -> !mc.options.keyUse.isDown()), "rechte Maustaste hängt");
+    }
+
+    /** Auch mit "Benutzen: umschalten" in den Optionen darf nichts hängen bleiben. */
+    private void toggledMouseOption() {
+        context.runOnClient(mc -> mc.options.toggleUse().set(true));
+        try {
+            command("give @a bread 3");
+            command("setblock 0 " + Y + " 2 chest");
+            hungry(12);
+            run(300, b("move.lookat", "x", 0, "y", Y, "z", 2), b("act.eat"));
+            check(count("bread") == 2, "Brot übrig: " + count("bread"));
+            check(context.computeOnClient(mc -> mc.screen == null), "beim Essen ist die Truhe aufgegangen");
+            check(context.computeOnClient(mc -> !mc.options.keyUse.isDown()), "Taste hängt nach dem Essen");
+            command("clear @a");
+            run(300, b("move.face", "dir", "south"), b("act.keepuse", "on", "on"), b("ctl.wait", "n", 1), b("act.keepuse", "on", "off"),
+                    b("ctl.wait", "n", 0.3));
+            check(context.computeOnClient(mc -> !mc.options.keyUse.isDown()), "Taste hängt nach dem Dauer-Rechtsklick");
+        } finally {
+            context.runOnClient(mc -> mc.options.toggleUse().set(false));
+        }
+    }
+
+    private void hungry(int below) {
+        command("effect give @a hunger 20 200");
+        context.waitFor(mc -> mc.player.getFoodData().getFoodLevel() < below, 600);
+        command("effect clear @a");
+        context.waitTicks(3);
+    }
+
+    // ---------------------------------------------------------------- größere Aufgaben
+
+    private void pond() {
+        command("fill -6 " + (Y - 2) + " 3 6 " + (Y - 1) + " 18 water");
+        command("tp @a 0.5 " + Y + " 0.5 0 15");
+        context.waitTicks(10);
+    }
+
+    private void refill() {
+        command("fill -15 " + (Y - 3) + " -15 20 " + (Y - 2) + " 30 dirt");
+    }
+
+    private void fishing() {
+        command("give @a fishing_rod[enchantments={lure:3}]");
+        pond();
+        try {
+            start(b("nat.on", "on", "on"), in(b("ctl.repeat", "n", 2), b("act.fish")));
+            context.waitFor(mc -> BlockMakroClient.game().bobber() == 0, 100);
+            context.waitTicks(20);
+            context.takeScreenshot("spiel_angeln");
+            context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 3000);
+            String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
+            check(notice.equals("Fertig."), notice);
+            check(left("fishing_rod") == 62, "Fänge laut Abnutzung: " + (64 - left("fishing_rod")));
+            check(count("*") >= 3, "im Inventar sind nur " + count("*") + " Items");
+            check(context.computeOnClient(mc -> mc.player.fishing == null), "die Schnur ist noch draußen");
+        } finally {
+            refill();
+        }
+    }
+
+    private void harvesting() {
+        command("fill -2 " + (Y - 1) + " 2 2 " + (Y - 1) + " 6 farmland[moisture=7]");
+        command("fill -2 " + Y + " 2 2 " + Y + " 6 wheat[age=7]");
+        command("setblock 0 " + Y + " 4 wheat[age=3]");
+        command("setblock -1 " + Y + " 3 wheat[age=2]");
+        command("give @a wheat_seeds 2");
+        context.waitTicks(10);
+        run(5000, b("nat.on", "on", "on"), b("act.harvest", "n", 10));
+        int sown = 0;
+        for (int x = -2; x <= 2; x++) {
+            for (int z = 2; z <= 6; z++) {
+                sown += block(x, Y, z).equals("wheat") ? 1 : 0;
+            }
+        }
+        check(sown == 25, "auf dem Feld stehen " + sown + " von 25 Pflanzen");
+        check(count("wheat") >= 22, "Weizen: " + count("wheat") + " von 23");
+        context.takeScreenshot("spiel_ernte");
+    }
+
+    private void pillar() {
+        command("give @a cobblestone 10");
+        context.waitTicks(5);
+        run(800, b("act.pillar", "n", 3, "item", "cobblestone"), b("nat.on", "on", "on"), b("act.pillar", "n", 3, "item", "cobblestone"));
+        at(0.5, Y + 6, 0.5);
+        check(count("cobblestone") == 4, "Bruchstein übrig: " + count("cobblestone"));
+    }
+
+    private void bridge() {
+        command("setblock 0 " + (Y + 5) + " 0 stone");
+        command("tp @a 0.5 " + (Y + 6) + " 0.5 0 0");
+        command("give @a cobblestone 20");
+        context.waitTicks(10);
+        run(1500, b("act.bridge", "n", 4, "item", "cobblestone"));
+        at(0.5, Y + 6, 4.5);
+        start(b("nat.on", "on", "on"), b("act.bridge", "n", 5, "item", "cobblestone"));
+        context.waitTicks(60);
+        context.takeScreenshot("spiel_bruecke");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 1500);
+        check(count("cobblestone") == 11, "Bruchstein übrig: " + count("cobblestone"));
+        for (int z = 1; z <= 9; z++) {
+            check(block(0, Y + 5, z).equals("cobblestone") && block(1, Y + 5, z).equals("air"), "Brücke fehlt bei " + z);
+        }
+        double[] p = context.computeOnClient(mc -> new double[] {mc.player.getY(), mc.player.getZ()});
+        check(Math.abs(p[0] - Y - 6) < 0.1 && Math.floor(p[1]) == 9, "steht nicht am Ende der Brücke: " + p[0] + " " + p[1]);
+        check(Math.abs(net.minecraft.util.Mth.wrapDegrees(view()[0])) < 2.1, "Blick " + view()[0]);
+        check(context.computeOnClient(mc -> !mc.options.keyShift.isDown()), "schleicht weiter");
+    }
+
+    private void area() {
+        command("fill 3 " + Y + " 2 6 " + (Y + 1) + " 5 stone");
+        command("fill 3 " + Y + " 2 3 " + (Y + 1) + " 5 dirt");
+        command("give @a iron_pickaxe");
+        command("give @a iron_shovel");
+        context.waitTicks(5);
+        run(6000, b("var.set", "v", "A", "x", "3 " + Y + " 2"), b("var.set", "v", "B", "x", "6 " + (Y + 1) + " 5"),
+                b("act.area", "a", "A", "b", "B", "n", 0));
+        for (int x = 3; x <= 6; x++) {
+            for (int z = 2; z <= 5; z++) {
+                check(block(x, Y, z).equals("air") && block(x, Y + 1, z).equals("air"), "Rest bei " + x + " " + z);
+                check(block(x, Y - 1, z).equals("grass_block"), "zu tief gegraben bei " + x + " " + z);
+            }
+        }
+        check(left("iron_pickaxe") == 250 - 24 && left("iron_shovel") == 250 - 8,
+                "falsches Werkzeug, übrig: Hacke " + left("iron_pickaxe") + ", Schaufel " + left("iron_shovel"));
+    }
+
+    private void armor() {
+        command("item replace entity @a armor.feet with leather_boots");
+        for (String item : List.of("iron_helmet", "diamond_helmet", "leather_chestplate", "iron_boots", "carved_pumpkin", "stone", "shield")) {
+            command("give @a " + item);
+        }
+        command("item replace entity @a inventory.20 with iron_leggings");
+        context.waitTicks(5);
+        run(400, b("inv.armor"), b("inv.offhand", "item", "shield"));
+        context.waitTicks(5);
+        String worn = slot(39) + " " + slot(38) + " " + slot(37) + " " + slot(36) + " " + slot(40);
+        check(worn.equals("diamond_helmet leather_chestplate iron_leggings iron_boots shield"), "angezogen: " + worn);
+        run(200, b("inv.wear", "item", "iron_helmet"));
+        context.waitTicks(5);
+        check(slot(39).equals("iron_helmet") && count("diamond_helmet") == 1, "Helm: " + slot(39));
+        check(count("leather_boots") == 1 && count("carved_pumpkin") == 1, "etwas ist verschwunden");
+    }
+
+    private void trading() {
+        command("summon villager 0.5 " + Y + " 2.8 {NoAI:1b,Silent:1b,VillagerData:{type:\"minecraft:plains\","
+                + "profession:\"minecraft:farmer\",level:2},Offers:{Recipes:["
+                + "{buy:{id:\"minecraft:wheat\",count:20},sell:{id:\"minecraft:emerald\",count:1},maxUses:16},"
+                + "{buy:{id:\"minecraft:emerald\",count:1},sell:{id:\"minecraft:bread\",count:6},maxUses:3}]}}");
+        command("give @a wheat 105");
+        context.waitTicks(10);
+        start(b("act.usemob", "mob", "villager"), b("ctl.waitmax", "c", b("sen.open"), "n", 3), b("ctl.wait", "n", 0.5),
+                b("inv.trade", "n", 1), b("inv.trade", "n", 2), b("inv.close"));
+        context.waitFor(mc -> mc.screen != null, 100);
+        context.waitTicks(8);
+        context.takeScreenshot("spiel_handel");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 600);
+        context.waitTicks(5);
+        String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
+        check(notice.equals("Fertig."), notice);
+        check(count("wheat") == 5 && count("emerald") == 2 && count("bread") == 18,
+                "Weizen " + count("wheat") + ", Smaragde " + count("emerald") + ", Brot " + count("bread"));
+        check(context.computeOnClient(mc -> mc.screen == null), "Fenster noch offen");
+    }
+
+    private void usingItems() {
+        command("setblock 0 " + Y + " 2 chest");
+        command("give @a potion[potion_contents={potion:\"minecraft:swiftness\"}]");
+        command("give @a bow");
+        command("give @a arrow 5");
+        command("give @a snowball 9");
+        context.waitTicks(5);
+        run(300, b("move.lookat", "x", 0, "y", Y, "z", 2), b("act.useitem", "item", "potion"));
+        check(count("glass_bottle") == 1 && context.computeOnClient(mc -> mc.screen == null), "Trank nicht getrunken");
+        run(300, b("move.angle", "yaw", 90, "pitch", 0), b("act.useitem", "item", "bow"), b("act.useitem", "item", "snowball"));
+        context.waitTicks(5);
+        check(count("arrow") == 4 && count("snowball") == 8, "Pfeile " + count("arrow") + ", Schneebälle " + count("snowball"));
+        check(context.computeOnClient(mc -> !mc.options.keyUse.isDown() && !mc.player.isUsingItem()), "Maustaste hängt");
+    }
+
+    // ---------------------------------------------------------------- Chat, Zustand, Welt verlassen
+
+    private void chatMessages() {
+        project.scripts.clear();
+        addScript(b("event.start"), b("act.chat", "text", "Kommando von mir"));
+        addScript(b("event.heard", "text", "kommando"), b("var.change", "v", "n", "x", 1));
+        addScript(b("event.heard", "text", "echo"), b("var.change", "v", "m", "x", 1), b("act.say", "text", "echo"));
+        begin();
+        context.waitTicks(30);
+        context.runOnClient(mc -> mc.player.connection.sendChat("Kommando selbst getippt"));
+        context.waitTicks(30);
+        check(value("n") == 0, "reagiert auf eigene Nachrichten: " + value("n"));
+        command("say Kommando eins");
+        context.waitTicks(30);
+        check(value("n") == 1, "nach /say: " + value("n"));
+        command("tellraw @a \"Das KOMMANDO zwei\"");
+        context.waitTicks(30);
+        check(value("n") == 2, "nach einer Systemnachricht: " + value("n"));
+        command("tellraw @a \"echo\"");
+        context.waitTicks(80);
+        check(value("m") == 1, "antwortet auf die eigene Anzeige: " + value("m"));
+    }
+
+    private void states() {
+        command("fill -2 " + Y + " -2 2 " + (Y + 3) + " 2 stone");
+        command("fill -1 " + Y + " -1 1 " + (Y + 2) + " 1 water");
+        context.waitTicks(15);
+        run(100, b("var.set", "v", "wasser", "x", b("sen.state", "what", "water")), b("var.set", "v", "unter", "x", b("sen.state", "what", "diving")),
+                b("var.set", "v", "brennt", "x", b("sen.state", "what", "fire")), b("var.set", "v", "oben", "x", b("sen.dim", "where", "overworld")),
+                b("var.set", "v", "nether", "x", b("sen.dim", "where", "the_nether")));
+        String got = value("wasser") + " " + value("unter") + " " + value("brennt") + " " + value("oben") + " " + value("nether");
+        check(got.equals("1.0 1.0 0.0 1.0 0.0"), "im Wasser: " + got);
+        command("fill -2 " + Y + " -2 2 " + (Y + 3) + " 2 air");
+        command("effect give @a instant_health 1 10");
+        context.waitTicks(10);
+        project.scripts.clear();
+        addScript(b("event.hurt"), b("var.change", "v", "aua", "x", 1));
+        begin();
+        context.waitTicks(5);
+        command("damage @e[type=player,limit=1] 3");
         context.waitTicks(20);
-        context.takeScreenshot("editor_haltbarkeit");
+        check(value("aua") == 1, "Schaden gemeldet: " + value("aua"));
+    }
+
+    private void leaving() {
+        world = context.worldBuilder().create();
+        world.getClientWorld().waitForChunksDownload();
+        project = new Project("Test");
+        start(b("move.keep", "dir", "forward", "on", "on"), b("ctl.wait", "n", 0.5), b("ctl.leave"));
+        context.waitFor(mc -> mc.level == null && mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen, 1200);
+        String notice = context.computeOnClient(mc -> BlockMakroClient.engine().state() + " " + BlockMakroClient.engine().notice().text().de());
+        check(notice.equals("IDLE Das Makro hat die Welt verlassen."), notice);
+        check(context.computeOnClient(mc -> !mc.options.keyUp.isDown()), "Lauftaste hängt");
+    }
+
+    // ---------------------------------------------------------------- neue Beispiele
+
+    private void example(String title) {
+        Examples.Example e = Examples.ALL.stream().filter(x -> x.title().de().equals(title)).findFirst().orElseThrow();
+        context.runOnClient(mc -> BlockMakroClient.engine().start(e.create(Lang.DE)));
+    }
+
+    private void exampleSideways() {
+        for (int x : new int[] {-1, 9}) {
+            command("fill " + x + " " + Y + " 0 " + x + " " + (Y + 1) + " 0 stone");
+        }
+        command("fill -1 " + (Y - 1) + " 1 9 " + (Y - 1) + " 1 farmland[moisture=7]");
+        command("fill 0 " + Y + " 1 8 " + Y + " 1 wheat[age=7]");
+        command("setblock 4 " + Y + " 1 wheat[age=2]");
+        command("tp @a 0.5 " + Y + " 0.5 0 45");
+        context.waitTicks(10);
+        example("Seitwärts ernten");
+        context.waitTicks(25);
+        context.takeScreenshot("beispiel_seitwaerts");
+        waitForBlock(8, Y, 1, "air", 200);
+        for (int x = 0; x <= 8; x++) {
+            check(block(x, Y, 1).equals(x == 4 ? "wheat" : "air"), "Pflanze " + x + ": " + block(x, Y, 1));
+        }
+        command("setblock 1 " + Y + " 1 wheat[age=7]");
+        waitForBlock(1, Y, 1, "air", 300);
+        command("setblock 7 " + Y + " 1 wheat[age=7]");
+        waitForBlock(7, Y, 1, "air", 300);
+        check(running(), "läuft nicht mehr");
+        check(count("wheat") >= 6, "Weizen: " + count("wheat"));
+    }
+
+    private void exampleAngler() {
+        command("item replace entity @a hotbar.0 with fishing_rod[damage=59,enchantments={lure:3}]");
+        pond();
+        try {
+            context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
+            example("Angler");
+            context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 4000);
+            String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
+            check(notice.equals("Fertig."), notice);
+            check(left("fishing_rod") == 3, "Angel hat noch " + left("fishing_rod"));
+        } finally {
+            refill();
+        }
+    }
+
+    private void exampleMonsterFarm() {
+        command("give @a bread 8");
+        command("item replace entity @a inventory.3 with diamond_sword");
+        hungry(12);
+        for (int i = -1; i <= 1; i++) {
+            command("summon husk " + (0.5 + i * 0.9) + " " + Y + " 2.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b}");
+        }
+        context.waitTicks(5);
+        example("Monsterfarm");
+        context.waitTicks(15);
+        context.takeScreenshot("beispiel_monsterfarm");
+        context.waitFor(mc -> clear() && mc.player.getFoodData().getFoodLevel() >= 14, 900);
+        context.waitTicks(20);
+        check(running(), "läuft nicht mehr");
+        check(held().equals("diamond_sword"), "in der Hand: " + held());
+        command("damage @e[type=player,limit=1] 14");
+        context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 60);
+        String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
+        check(notice.equals("Vom Skript gestoppt."), notice);
+    }
+
+    private void examplePit() {
+        command("give @a iron_shovel");
+        context.waitTicks(5);
+        try {
+            example("Grube ausheben");
+            context.waitTicks(3);
+            context.getInput().holdKeyFor(GLFW.GLFW_KEY_B, 3);
+            context.waitTicks(3);
+            command("tp @a 3.5 " + Y + " 2.5 0 0");
+            context.waitTicks(10);
+            context.getInput().holdKeyFor(GLFW.GLFW_KEY_N, 3);
+            context.waitTicks(3);
+            context.getInput().holdKeyFor(GLFW.GLFW_KEY_M, 3);
+            context.waitTicks(3);
+            check(context.computeOnClient(mc -> BlockMakroClient.engine().running()) == 1, "Taste M gräbt nicht");
+            context.waitFor(mc -> BlockMakroClient.engine().running() == 0, 6000);
+            check(running(), "Meldung: " + context.computeOnClient(mc -> String.valueOf(BlockMakroClient.engine().notice())));
+            for (int x = 0; x <= 3; x++) {
+                for (int z = 0; z <= 2; z++) {
+                    for (int y = Y - 3; y < Y; y++) {
+                        check(block(x, y, z).equals("air"), "Rest bei " + x + " " + y + " " + z);
+                    }
+                }
+            }
+            check(block(4, Y - 1, 0).equals("grass_block") && block(0, Y - 4, 0).equals("bedrock"), "zu viel gegraben");
+            context.takeScreenshot("beispiel_grube");
+        } finally {
+            refill();
+        }
     }
 }
