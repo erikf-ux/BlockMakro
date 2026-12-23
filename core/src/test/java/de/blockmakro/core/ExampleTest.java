@@ -6,6 +6,8 @@ import static org.junit.Assert.assertTrue;
 
 import de.blockmakro.core.game.GameApi.Mob;
 import de.blockmakro.core.lib.Examples;
+import de.blockmakro.core.run.Engine;
+import de.blockmakro.core.run.Toggles;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -224,6 +226,25 @@ public class ExampleTest {
         assertEquals("Die Grube ist fertig.", k.game.said.get(2));
         assertEquals("5 x 4 Blöcke, 3 tief", 60, k.game.mined);
         assertEquals(61, k.game.py, 0.01);
+    }
+
+    @Test
+    public void toggleKeysExampleSwitchesOnAndOff() {
+        Kit k = play("Umschalten per Taste", g -> { }, 5);
+        boolean natural = k.engine.natural.on;
+        for (boolean on : new boolean[] {true, false}) {
+            press(k, "r");
+            press(k, "v");
+            press(k, "b");
+            press(k, "n");
+            for (Toggles.Kind kind : List.of(Toggles.Kind.WALK, Toggles.Kind.MINE, Toggles.Kind.HIT)) {
+                assertEquals(kind + "", on, k.engine.toggles.on(kind));
+            }
+            assertEquals(on != natural, k.engine.natural.on);
+        }
+        assertNull(k.error());
+        assertEquals("wartet auf die nächste Taste", Engine.State.RUNNING, k.engine.state());
+        assertTrue("ist losgelaufen", k.game.pz > 1);
     }
 
     private static void press(Kit k, String key) {

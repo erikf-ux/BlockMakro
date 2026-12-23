@@ -31,7 +31,7 @@ Makros für Minecraft aus bunten Blöcken bauen, so wie in Scratch: laufen, abba
 5. Aus „Bewegung“ den Block „gehe vorwärts 1 Blöcke“ in die Schleife legen.
 6. Auf „Start“ klicken. Deine Figur läuft, bis etwas im Weg ist.
 
-Fertige Beispiele findest du im Editor unter „?“: Stripmine, Weizenfarm, Baumfäller, Treppe nach unten, Aufpasser, Bruchstein-Generator, Seitwärts ernten, Angler, Monsterfarm und Grube ausheben.
+Fertige Beispiele findest du im Editor unter „?“: Stripmine, Weizenfarm, Baumfäller, Treppe nach unten, Aufpasser, Bruchstein-Generator, Seitwärts ernten, Angler, Monsterfarm, Grube ausheben und Umschalten per Taste.
 
 ## Dauerfunktionen
 
@@ -45,7 +45,7 @@ Diese Blöcke halten eine Taste für dich gedrückt, während andere Blöcke wei
 | Dauer-Rechtsklick an | hält die rechte Maustaste, zum Beispiel zum Säen beim Laufen |
 | Dauerspringen an | hält die Sprungtaste |
 
-- **Mit einer Taste umschalten:** „wenn Taste R gedrückt wird“ und darunter zum Beispiel „Dauerlauf vorwärts umschalten“. Das Makro muss dafür laufen.
+- **Mit einer Taste umschalten:** „wenn Taste R gedrückt wird“ und darunter zum Beispiel „Dauerlauf vorwärts umschalten“. Das Makro muss dafür laufen. Fertig zusammengebaut ist das im Beispiel „Umschalten per Taste“.
 - **Nebenbei anderes tun:** Beim Platzieren, Essen und an der Truhe machen sie Pause. Danach geht es mit demselben Werkzeug an derselben Stelle weiter.
 - **Neue Richtung:** Ein zweiter Dauerlauf ersetzt den ersten. „In die Gegenrichtung“ dreht ihn um.
 

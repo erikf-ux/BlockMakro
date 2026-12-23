@@ -69,7 +69,11 @@ public final class Examples {
             new Example(Txt.of("Grube ausheben", "Dig a pit"),
                     Txt.of("Merkt sich zwei Ecken und gräbt alles dazwischen aus. Taste B: erste Ecke, N: zweite Ecke, M: graben.",
                             "Remembers two corners and digs out everything in between. Press B for the first corner, N for the second, M to dig."),
-                    Examples::pit));
+                    Examples::pit),
+            new Example(Txt.of("Umschalten per Taste", "Toggle keys"),
+                    Txt.of("Schaltet mit einem Tastendruck an und wieder aus. R: laufen, V: abbauen, B: Monster schlagen, N: natürlich bewegen.",
+                            "Switches on and off with one key press. R: walk, V: mine, B: hit monsters, N: natural movement."),
+                    Examples::toggleKeys));
 
     private Examples() {
     }
@@ -214,6 +218,16 @@ public final class Examples {
         k.script(30, 210, k.b("event.key", "key", "key.keyboard.m"),
                 k.b("act.area", "a", one, "b", two, "n", 3),
                 k.b("act.say", "text", k.t("Die Grube ist fertig.", "The pit is done.")), k.b("act.sound"));
+    }
+
+    private static void toggleKeys(Kit k) {
+        k.script(30, 30, k.b("event.start"),
+                k.b("act.say", "text", k.t("R: laufen, V: abbauen, B: schlagen, N: natürlich bewegen", "R: walk, V: mine, B: hit, N: natural movement")));
+        k.script(30, 120, k.b("event.key", "key", "key.keyboard.r"), k.b("move.keep", "dir", "forward", "on", "toggle"));
+        k.script(30, 210, k.b("event.key", "key", "key.keyboard.v"), k.b("act.keepmine", "on", "toggle", "block", Ids.ANY));
+        k.script(30, 300, k.b("event.key", "key", "key.keyboard.b"),
+                k.b("act.keephit", "on", "toggle", "mob", "#hostile", "a", 0, "b", 0.2));
+        k.script(30, 390, k.b("event.key", "key", "key.keyboard.n"), k.b("nat.on", "on", "toggle"));
     }
 
     /** Kurzschreibweise zum Zusammensetzen. */

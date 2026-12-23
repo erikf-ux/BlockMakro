@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 
 import de.blockmakro.core.Lang;
 import de.blockmakro.core.SimGame;
+import de.blockmakro.core.lib.Examples;
 import de.blockmakro.core.lib.Library;
 import de.blockmakro.core.model.Block;
 import de.blockmakro.core.model.Category;
@@ -685,7 +686,7 @@ public class EditorTest {
             // Der unterste Eintrag liegt direkt über dem Knopf für das Tutorial.
             int bottom = (size[1] + Math.min(300, size[1] - 10)) / 2 - 10 - 34;
             click(size[0] / 2.0 - 100, bottom);
-            assertTrue(e.work.project.name, e.work.project.name.startsWith("Grube ausheben"));
+            assertTrue(e.work.project.name, e.work.project.name.startsWith(Examples.ALL.getLast().title().de()));
         }
     }
 }

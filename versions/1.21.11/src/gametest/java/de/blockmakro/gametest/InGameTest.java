@@ -94,6 +94,7 @@ public final class InGameTest implements FabricClientGameTest {
             test("beispiel_angler", this::exampleAngler);
             test("beispiel_monsterfarm", this::exampleMonsterFarm);
             test("beispiel_grube", this::examplePit);
+            test("beispiel_umschalten", this::exampleToggleKeys);
             // Erst jetzt groß stellen: Ohne Grafikkarte wäre das Spiel sonst zu langsam.
             context.getInput().resizeWindow(1920, 1080);
             context.waitTicks(5);
@@ -926,7 +927,7 @@ public final class InGameTest implements FabricClientGameTest {
         context.getInput().scroll(-20); // die Liste ist länger als das Fenster
         context.waitTicks(3);
         context.takeScreenshot("editor_hilfe_unten");
-        click(385, 238);
+        click(385, 195);
         context.waitTicks(3);
         String name = context.computeOnClient(mc -> BlockMakroClient.editor().project().name);
         check(name.startsWith("Seitwärts ernten"), "geöffnet ist " + name);
@@ -1580,6 +1581,22 @@ public final class InGameTest implements FabricClientGameTest {
         context.waitFor(mc -> BlockMakroClient.engine().state() == Engine.State.IDLE, 60);
         String notice = context.computeOnClient(mc -> BlockMakroClient.engine().notice().text().de());
         check(notice.equals("Vom Skript gestoppt."), notice);
+    }
+
+    private void exampleToggleKeys() {
+        command("fill -1 " + Y + " 8 1 " + (Y + 2) + " 8 dirt");
+        example("Umschalten per Taste");
+        context.waitTicks(5);
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_V, 3);
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_R, 3);
+        context.waitFor(mc -> mc.player.getZ() > 5, 100);
+        check(running(), "läuft nicht mehr");
+        // Der Block vor den Augen verschwindet, der vor den Füßen hält die Figur auf.
+        waitForBlock(0, Y + 1, 8, "air", 200);
+        context.getInput().holdKeyFor(GLFW.GLFW_KEY_R, 3);
+        context.waitTicks(10);
+        check(context.computeOnClient(mc -> !mc.options.keyUp.isDown()), "läuft trotz zweitem Druck weiter");
+        check(running(), "wartet nicht auf die nächste Taste");
     }
 
     private void examplePit() {
