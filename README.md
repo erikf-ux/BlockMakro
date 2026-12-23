@@ -79,7 +79,7 @@ Das ist nur für das Aussehen gedacht. Auf Servern, die Makros verbieten, bleibe
 | Block | Was er macht |
 | --- | --- |
 | ernte und säe im Umkreis 8 | erntet Felder, Melonen, Kürbisse und Zuckerrohr, sät neu und sammelt ein |
-| klicke mit Weizen auf alle Kuh im Umkreis 8 | geht reihum zu jedem Tier: füttern, scheren oder melken |
+| klicke reihum auf Kuh im Umkreis 8 mit Weizen | geht zu jedem Tier: füttern, scheren oder melken |
 | angle einmal | auswerfen, auf den Biss warten, einholen |
 | baue 5 Blöcke nach oben | Turm unter dir bauen |
 | baue 10 Blöcke Brücke | schleichend über einen Abgrund bauen |

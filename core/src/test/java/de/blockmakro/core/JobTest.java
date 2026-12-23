@@ -515,7 +515,7 @@ public class JobTest {
         }, () -> {
             assertEquals(java.util.Set.of("a", "b", "c", "d"), g.fed);
             assertEquals("jede Kuh nur einmal", 6, Hands.count(g, "wheat"));
-            assertFalse("nur die gewählten Tiere", g.clicked.contains("sheep"));
+            assertEquals("jedes genau einmal geklickt und nur die gewählten", List.of("cow", "cow", "cow", "cow"), g.clicked);
             assertEquals("schaut wieder wie vorher", 0, Head.wrap(g.yaw), 2.05);
         });
     }
@@ -527,9 +527,10 @@ public class JobTest {
         g.fill(5, 64, -1, 7, 65, 1, "bedrock");
         g.fill(6, 64, 0, 6, 65, 0, "air");
         g.give(3, "wheat", 5);
-        k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 10)).run(2500);
+        int ticks = k.start(k.b("act.useall", "item", "wheat", "mob", "cow", "n", 10)).run(2500);
         assertEquals("Fertig.", k.engine.notice().text().de());
         assertEquals(java.util.Set.of("frei"), g.fed);
+        assertTrue("sucht nur einmal nach einem Weg: " + ticks, ticks < 200);
 
         fresh(1);
         cow("a", 0.5, 4.5);
@@ -632,6 +633,82 @@ public class JobTest {
         });
     }
 
+    /** Böden, Mauern, Klötze, Gruben, Plattformen und unebenes Gelände in zufälligen Größen. */
+    @Test
+    public void fillsAnyArea() {
+        // Diese Nummern sind früher schiefgegangen: von der Mauer gerutscht oder an einer verdeckten Stelle aufgegeben.
+        for (int seed : new int[] {785, 898, 985, 992, 1003, 1069, 1159}) {
+            fillRandom(seed);
+        }
+        for (int seed = 0; seed < 90; seed++) {
+            fillRandom(seed);
+        }
+    }
+
+    private void fillRandom(int seed) {
+        fresh(seed);
+        java.util.Random r = new java.util.Random(seed * 7919L + 3);
+        int kind = seed % 6;
+        int x0 = -r.nextInt(7);
+        int x1 = x0 + 1 + r.nextInt(8);
+        int z0 = -r.nextInt(7);
+        int z1 = z0 + 1 + r.nextInt(8);
+        int low = 64;
+        int n = 1;
+        switch (kind) {
+            case 0 -> { }
+            case 1 -> {
+                z1 = z0;
+                n = 1 + r.nextInt(7);
+            }
+            case 2 -> n = 1 + r.nextInt(4);
+            case 3 -> {
+                low = 64 - 1 - r.nextInt(3);
+                g.fill(x0, low, z0, x1, 63, z1, "air");
+                g.py = g.px > x0 && g.px < x1 + 1 && g.pz > z0 && g.pz < z1 + 1 ? low : 64;
+            }
+            case 4 -> {
+                x0 = 1;
+                x1 = 2 + r.nextInt(6);
+                g.fill(x0, 30, -20, x0 + 25, 63, 20, "air");
+                n = 0;
+            }
+            default -> {
+                for (int i = 0; i < 12; i++) {
+                    int x = x0 + r.nextInt(x1 - x0 + 1);
+                    int z = z0 + r.nextInt(z1 - z0 + 1);
+                    if (x != 0 || z != 0) {
+                        g.set(x, 64, z, r.nextInt(3) == 0 ? "short_grass" : "stone");
+                    }
+                }
+                n = 1 + r.nextInt(3);
+            }
+        }
+        for (int i = 9; i < 36; i++) {
+            g.give(i, "cobblestone", 64);
+        }
+        k.start(k.b("nat.on", "on", r.nextInt(4) > 0 ? "on" : "off"), k.b("var.set", "v", "A", "x", x1 + " " + low + " " + z0),
+                k.b("var.set", "v", "B", "x", x0 + " " + (kind == 3 ? 63 : low) + " " + z1),
+                k.b("act.fill", "a", "A", "b", "B", "item", "cobblestone", "n", n)).run(0);
+        double lowest = g.py;
+        for (int i = 0; i < 20000 && k.engine.state() == Engine.State.RUNNING; i++) {
+            k.more(1);
+            lowest = Math.min(lowest, g.py);
+        }
+        String what = "Nr. " + seed + " Art " + kind;
+        assertEquals(what, "Fertig.", k.engine.notice() == null ? "läuft noch" : k.engine.notice().text().de());
+        assertTrue(what + ": hinuntergefallen", kind != 4 || lowest > 63.9);
+        int bottom = kind == 4 ? 63 : low;
+        for (int y = bottom; y < bottom + (kind == 3 ? 64 - low : Math.max(1, n)); y++) {
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) {
+                    String id = g.id(x, y, z);
+                    assertTrue(what + ": Lücke bei " + x + " " + y + " " + z, id.equals("cobblestone") || id.equals("stone"));
+                }
+            }
+        }
+    }
+
     @Test
     public void fillKeepsWhatIsThereAndSkipsWhatItCannotReach() {
         g.set(1, 64, 0, "oak_log");
@@ -720,6 +797,7 @@ public class JobTest {
             assertEquals("air", g.id(-3, 64, 1));
             assertEquals("air", g.id(-3, 64, 0));
             assertEquals("Schnitzereien sind keine Ernte", "carved_pumpkin", g.id(-3, 64, -1));
+            assertEquals("was über einem Rohr steht, fällt von selbst", 5, g.mined);
         });
     }
 

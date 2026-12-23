@@ -545,7 +545,7 @@ public final class Library {
                 .help("Dreht dich zum nächsten passenden Mob und klickt einmal rechts, zum Beispiel zum Handeln, Füttern, Scheren oder Melken.",
                         "Turns to the nearest matching mob and right-clicks once, for example to trade, feed, shear or milk.")
                 .run(c -> hands(c, "target", Use.mob(c.menu("mob"), 4, Use.With.USE)));
-        def("act.useall", ACTION, STACK, "klicke mit {item} auf alle {mob} im Umkreis {n}", "right-click all {mob} within {n} with {item}")
+        def("act.useall", ACTION, STACK, "klicke reihum auf {mob} im Umkreis {n} mit {item}", "right-click all {mob} within {n} with {item}")
                 .body(Body.ALL)
                 .in("item", Kind.ITEM, "wheat").in("mob", Kind.MOB, "cow").in("n", Kind.NUM, "8")
                 .help("Geht reihum zu jedem dieser Mobs und klickt ihn einmal rechts. Damit fütterst du eine Herde, scherst Schafe oder melkst Kühe.",
